@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="fr" data-theme="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="color-scheme" content="dark light" />
+    <meta
+      name="description"
+      content="Simulateur 3D temps réel d'une civilisation IA émergente modélisant l'évolution culturelle, technique et épistémique humaine."
+    />
+    <title>Agora Genesis — Simulateur 3D de Civilisation Émergente</title>
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%230F0F0E'/%3E%3Crect x='2' y='2' width='12' height='12' fill='none' stroke='%23D99130' stroke-width='1.5'/%3E%3Cpolygon points='8,4 12,11.5 4,11.5' fill='none' stroke='%23ECE7DC' stroke-width='1.2'/%3E%3C/svg%3E"
+    />
+    <script>
+      (function () {
+        var theme = 'dark';
+        try {
+          var stored = localStorage.getItem('agora_theme');
+          if (stored === 'paper' || stored === 'dark') {
+            theme = stored;
+          }
+        } catch (e) {}
+        document.documentElement.setAttribute('data-theme', theme);
+        var meta = document.querySelector('meta[name="color-scheme"]');
+        if (meta) {
+          meta.setAttribute('content', theme === 'paper' ? 'light' : 'dark');
+        }
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="app">
+      <div id="viewport-root" role="region" aria-label="Vue 3D de la civilisation">
+        <canvas id="sim-canvas"></canvas>
+        <div id="speech-layer" aria-live="polite" aria-atomic="false"></div>
+        <div id="canvas-hint" class="canvas-hint" aria-hidden="true"></div>
+      </div>
+      <div id="hud-root"></div>
+      <div id="modal-root"></div>
+      <div id="toast-root" role="status" aria-live="polite"></div>
+    </div>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

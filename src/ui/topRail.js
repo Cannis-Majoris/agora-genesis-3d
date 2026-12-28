@@ -1,0 +1,145 @@
+import { el, svgMark } from './dom.js';
+import { t, getLang, setLang } from '../i18n/index.js';
+import { TECH_TREE } from '../sim/techTree.js';
+
+export function createTopRail({ sim, getTheme, onToggleTheme, onToggleChronicle, onToggleInspector, onOpenLlm, onOpenSave }) {
+  const eraVal = el('span', { className: 'metric-value', text: 'I' });
+  const clockVal = el('span', { className: 'metric-value', text: 'A1 J1' });
+  const popVal = el('span', { className: 'metric-value', text: '0' });
+  const techVal = el('span', { className: 'metric-value', text: `0/${TECH_TREE.length}` });
+  const weatherVal = el('span', { className: 'metric-value', text: '' });
+
+  const eraLabel = el('span', { className: 'metric-label' });
+  const popLabel = el('span', { className: 'metric-label' });
+  const techLabel = el('span', { className: 'metric-label' });
+
+  const chronicleBtn = el('button', {
+    id: 'btn-toggle-chronicle',
+    type: 'button',
+    className: 'btn btn-sm',
+    onClick: onToggleChronicle,
+  });
+
+  const inspectorBtn = el('button', {
+    id: 'btn-toggle-inspector',
+    type: 'button',
+    className: 'btn btn-sm',
+    onClick: onToggleInspector,
+  });
+
+  const pauseBtn = el('button', {
+    id: 'btn-pause',
+    type: 'button',
+    className: 'btn btn-sm',
+    onClick: () => sim.setPaused(!sim.paused),
+  });
+
+  const speedBtns = [1, 2, 5, 10].map((spd) =>
+    el('button', {
+      id: `btn-speed-${spd}`,
+      type: 'button',
+      className: 'btn btn-sm',
+      text: `${spd}x`,
+      onClick: () => sim.setSpeed(spd),
+    })
+  );
+
+  const langBtn = el('button', {
+    id: 'btn-lang-toggle',
+    type: 'button',
+    className: 'btn btn-sm',
+    onClick: () => setLang(getLang() === 'fr' ? 'en' : 'fr'),
+  });
+
+  const themeBtn = el('button', {
+    id: 'btn-theme-toggle',
+    type: 'button',
+    className: 'btn btn-sm',
+    onClick: onToggleTheme,
+  });
+
+  const llmDot = el('span', { className: 'mode-dot', dataset: { state: 'local' } });
+  const llmText = el('span');
+  const llmBtn = el('button', {
+    id: 'btn-llm-modal',
+    type: 'button',
+    className: 'btn btn-sm',
+    onClick: onOpenLlm,
+  }, [llmDot, llmText]);
+
+  const saveBtn = el('button', {
+    id: 'btn-save-modal',
+    type: 'button',
+    className: 'btn btn-sm',
+    onClick: onOpenSave,
+  });
+
+  const root = el('header', { className: 'top-rail', role: 'banner' }, [
+    el('div', { className: 'rail-section' }, [
+      el('div', { className: 'brand-mark' }, [
+        svgMark(),
+        el('h1', { className: 'brand-title', text: 'AGORA GENESIS' }),
+      ]),
+      chronicleBtn,
+      el('div', { className: 'metric-chip' }, [eraLabel, eraVal]),
+      el('div', { className: 'metric-chip' }, [clockVal]),
+      el('div', { className: 'metric-chip' }, [popLabel, popVal]),
+      el('div', { className: 'metric-chip' }, [techLabel, techVal]),
+      el('div', { className: 'metric-chip' }, [weatherVal]),
+    ]),
+    el('div', { className: 'rail-section' }, [
+      el('div', { className: 'seg-group', role: 'group' }, [pauseBtn, ...speedBtns]),
+      langBtn,
+      themeBtn,
+      llmBtn,
+      saveBtn,
+      inspectorBtn,
+    ]),
+  ]);
+
+  function update(uiState = {}) {
+    eraLabel.textContent = t('rail.era');
+    eraVal.textContent = t(`eras.${sim.era}.short`);
+    clockVal.textContent = t('common.yearShort', { year: sim.world.year, day: sim.world.day });
+    popLabel.textContent = t('rail.pop');
+    popVal.textContent = `${sim.getLivingCount()}/${sim.popCap}`;
+    techLabel.textContent = t('rail.tech');
+    techVal.textContent = `${sim.getDiscoveryCount()}/${TECH_TREE.length}`;
+    weatherVal.textContent = t(`weather.${sim.world.weather}`);
+
+    chronicleBtn.textContent = t('rail.chronicleBtn');
+    chronicleBtn.setAttribute('aria-pressed', uiState.leftOpen ? 'true' : 'false');
+    inspectorBtn.textContent = t('rail.inspectorBtn');
+    inspectorBtn.setAttribute('aria-pressed', uiState.rightOpen ? 'true' : 'false');
+
+    pauseBtn.textContent = sim.paused ? t('rail.play') : t('rail.pause');
+    pauseBtn.setAttribute('aria-pressed', sim.paused ? 'true' : 'false');
+    pauseBtn.setAttribute('aria-label', sim.paused ? t('rail.play') : t('rail.pause'));
+
+    const allowed = [1, 2, 5, 10];
+    speedBtns.forEach((btn, idx) => {
+      const active = !sim.paused && sim.speed === allowed[idx];
+      btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+      btn.setAttribute('aria-label', `${t('rail.speedAria')} ${allowed[idx]}x`);
+    });
+
+    langBtn.textContent = getLang() === 'fr' ? 'FR | EN' : 'EN | FR';
+    langBtn.setAttribute('aria-label', t('rail.langAria'));
+
+    const theme = getTheme();
+    themeBtn.textContent = theme === 'paper' ? t('rail.themePaper') : t('rail.themeDark');
+    themeBtn.setAttribute('aria-label', t('rail.themeAria'));
+
+    const llmStats = sim.llm.getStats();
+    llmDot.dataset.state = llmStats.mode === 'llm'
+      ? (llmStats.lastStatus === 'fallback' ? 'warn' : 'llm')
+      : 'local';
+    llmText.textContent = llmStats.mode === 'llm' ? t('rail.llmBadgeActive') : t('rail.llmBadgeLocal');
+    llmBtn.setAttribute('aria-label', t('rail.llmAria'));
+
+    saveBtn.textContent = t('rail.save');
+    saveBtn.setAttribute('aria-label', t('rail.saveAria'));
+  }
+
+  return { root, update };
+}

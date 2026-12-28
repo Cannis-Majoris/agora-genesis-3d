@@ -1,0 +1,267 @@
+import './styles/main.css';
+import { initLang, onLangChange, t, getLang } from './i18n/index.js';
+import { Simulation } from './sim/simulation.js';
+import { AgoraScene } from './render/scene.js';
+import { createTopRail } from './ui/topRail.js';
+import { createInspector } from './ui/inspector.js';
+import { createChronicle } from './ui/chronicle.js';
+import { createGodTools } from './ui/godTools.js';
+import { openLlmModal } from './ui/llmModal.js';
+import { openSaveModal } from './ui/saveModal.js';
+import { el } from './ui/dom.js';
+
+initLang();
+
+const canvas = document.getElementById('sim-canvas');
+const speechLayer = document.getElementById('speech-layer');
+const hudRoot = document.getElementById('hud-root');
+const modalRoot = document.getElementById('modal-root');
+const toastRoot = document.getElementById('toast-root');
+const viewportRoot = document.getElementById('viewport-root');
+const canvasHint = document.getElementById('canvas-hint');
+
+let currentTheme = document.documentElement.getAttribute('data-theme') === 'paper' ? 'paper' : 'dark';
+let leftOpen = false;
+let rightOpen = false;
+let selectedEntity = null;
+let uiThrottle = 0;
+
+function showToast(key, params = {}) {
+  const node = el('div', { className: 'toast', text: t(key, params) });
+  toastRoot.appendChild(node);
+  setTimeout(() => {
+    node.remove();
+  }, 3400);
+}
+
+const sim = new Simulation(20261228);
+sim.onToast = (key, params) => showToast(key, params);
+
+function applyTheme(theme) {
+  currentTheme = theme === 'paper' ? 'paper' : 'dark';
+  document.documentElement.setAttribute('data-theme', currentTheme);
+  const meta = document.querySelector('meta[name="color-scheme"]');
+  if (meta) {
+    meta.setAttribute('content', currentTheme === 'paper' ? 'light' : 'dark');
+  }
+  try {
+    localStorage.setItem('agora_theme', currentTheme);
+  } catch {
+    // Ignore storage issues
+  }
+  scene.setTheme(currentTheme);
+  refreshHud(false);
+}
+
+const scene = new AgoraScene({
+  canvas,
+  speechLayer,
+  sim,
+  onSelectEntity: (entity) => {
+    selectedEntity = entity;
+    rightOpen = true;
+    inspector.setSelectedEntity(entity);
+    inspector.setOpen(true);
+    refreshHud(false);
+  },
+});
+scene.setTheme(currentTheme);
+
+const chronicle = createChronicle({
+  sim,
+  onClose: () => {
+    leftOpen = false;
+    chronicle.setOpen(false);
+    godTools.setShifted(false);
+    refreshHud(false);
+  },
+});
+
+const inspector = createInspector({
+  sim,
+  scene,
+  onSelectCitizen: (id) => {
+    const entity = { kind: 'citizen', id };
+    selectedEntity = entity;
+    scene.setSelectedEntity(entity);
+    inspector.setSelectedEntity(entity);
+    rightOpen = true;
+    inspector.setOpen(true);
+    refreshHud(false);
+  },
+  onClose: () => {
+    rightOpen = false;
+    inspector.setOpen(false);
+    refreshHud(false);
+  },
+  onToast: showToast,
+});
+
+const godTools = createGodTools({
+  sim,
+  getSelectedCitizenId: () => (selectedEntity?.kind === 'citizen' ? selectedEntity.id : null),
+  onToast: showToast,
+});
+
+const topRail = createTopRail({
+  sim,
+  getTheme: () => currentTheme,
+  onToggleTheme: () => applyTheme(currentTheme === 'dark' ? 'paper' : 'dark'),
+  onToggleChronicle: () => {
+    leftOpen = !leftOpen;
+    if (window.innerWidth <= 768 && leftOpen) {
+      rightOpen = false;
+      inspector.setOpen(false);
+    }
+    chronicle.setOpen(leftOpen);
+    godTools.setShifted(leftOpen);
+    refreshHud(false);
+  },
+  onToggleInspector: () => {
+    rightOpen = !rightOpen;
+    if (window.innerWidth <= 768 && rightOpen) {
+      leftOpen = false;
+      chronicle.setOpen(false);
+      godTools.setShifted(false);
+    }
+    inspector.setOpen(rightOpen);
+    refreshHud(false);
+  },
+  onOpenLlm: () => {
+    openLlmModal({
+      host: modalRoot,
+      sim,
+      onClose: () => refreshHud(false),
+    });
+  },
+  onOpenSave: () => {
+    openSaveModal({
+      host: modalRoot,
+      sim,
+      onToast: showToast,
+      onAfterChange: () => {
+        selectedEntity = null;
+        scene.setSelectedEntity(null);
+        scene.setFollowCitizen(null);
+        inspector.setSelectedEntity(null);
+        refreshHud(true);
+      },
+      onClose: () => refreshHud(false),
+    });
+  },
+});
+
+hudRoot.appendChild(topRail.root);
+hudRoot.appendChild(chronicle.root);
+hudRoot.appendChild(inspector.root);
+hudRoot.appendChild(godTools.root);
+
+function refreshHud(forceInspector = false) {
+  viewportRoot.setAttribute('aria-label', t('meta.viewportAria'));
+  canvasHint.textContent = t('hint.controls');
+  canvasHint.classList.toggle('hidden', leftOpen || rightOpen);
+  topRail.update({ leftOpen, rightOpen });
+  godTools.render();
+  if (leftOpen) chronicle.render();
+  if (rightOpen) inspector.render(forceInspector);
+}
+
+scene.onSimStepped = () => {
+  uiThrottle += 1;
+  if (uiThrottle % 4 === 0) {
+    topRail.update({ leftOpen, rightOpen });
+  }
+  if (uiThrottle % 10 === 0) {
+    if (leftOpen) chronicle.render();
+    if (rightOpen) inspector.render(false);
+  }
+};
+
+sim.onChange((reason) => {
+  if (reason === 'chat' || reason === 'llm') {
+    if (rightOpen) inspector.render(false);
+    topRail.update({ leftOpen, rightOpen });
+  } else {
+    refreshHud(reason === 'reset' || reason === 'load');
+  }
+});
+
+onLangChange(() => refreshHud(true));
+
+// Keyboard shortcuts (ignored when typing in inputs/textareas or modal open)
+document.addEventListener('keydown', (e) => {
+  const tag = e.target?.tagName?.toLowerCase();
+  if (tag === 'input' || tag === 'textarea' || tag === 'select' || e.target?.isContentEditable) {
+    return;
+  }
+  if (modalRoot.childElementCount > 0) return;
+
+  if (e.code === 'Space') {
+    e.preventDefault();
+    sim.setPaused(!sim.paused);
+    showToast(sim.paused ? 'toasts.paused' : 'toasts.resumed');
+  } else if (e.key === '1') {
+    sim.setSpeed(1);
+  } else if (e.key === '2') {
+    sim.setSpeed(2);
+  } else if (e.key === '3') {
+    sim.setSpeed(5);
+  } else if (e.key === '4') {
+    sim.setSpeed(10);
+  } else if (e.key === 'r' || e.key === 'R') {
+    scene.resetCamera();
+    showToast('toasts.camReset');
+  } else if (e.key === 'f' || e.key === 'F') {
+    if (selectedEntity?.kind === 'citizen') {
+      if (scene.followCitizenId === selectedEntity.id) {
+        scene.setFollowCitizen(null);
+        showToast('toasts.followOff');
+      } else {
+        scene.setFollowCitizen(selectedEntity.id);
+        const c = sim.citizens.find((item) => item.id === selectedEntity.id);
+        showToast('toasts.followOn', { name: c ? c.name : '' });
+      }
+      if (rightOpen) inspector.render(true);
+    }
+  }
+});
+
+// Autosave every 45 seconds without disturbing active session
+setInterval(() => {
+  sim.saveToLocalStorage();
+}, 45000);
+
+// Initial render
+refreshHud(true);
+
+// Expose read-only inspection helper for automated Playwright verification
+window.__AGORA_DEBUG__ = {
+  getSnapshot: () => ({
+    lang: getLang(),
+    theme: currentTheme,
+    era: sim.era,
+    year: sim.world.year,
+    day: sim.world.day,
+    tick: sim.tick,
+    simTime: sim.simTime,
+    paused: sim.paused,
+    speed: sim.speed,
+    weather: sim.world.weather,
+    livingCount: sim.getLivingCount(),
+    discoveries: sim.getDiscoveryCount(),
+    buildings: sim.buildings.length,
+    monoliths: sim.world.monoliths.length,
+    archiveCount: sim.archive.length,
+    selectedEntity,
+    citizensSample: sim.citizens.slice(0, 5).map((c) => ({
+      id: c.id,
+      name: c.name,
+      x: Math.round(c.x * 100) / 100,
+      z: Math.round(c.z * 100) / 100,
+      action: c.currentAction,
+      suspicion: c.epistemic.simulationSuspicion,
+      anomalies: c.epistemic.anomalyCount,
+    })),
+  }),
+  getCitizenScreenPos: (index = 0) => scene.getCitizenScreenPos(index),
+};

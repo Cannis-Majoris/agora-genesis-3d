@@ -1,0 +1,179 @@
+import subprocess
+import sys
+import time
+import json
+from playwright.sync_api import sync_playwright
+
+PORT = 4173
+URL = f"http://127.0.0.1:{PORT}/"
+
+def wait_for_server(url, timeout=15):
+    import urllib.request
+    start = time.time()
+    while time.time() - start < timeout:
+        try:
+            with urllib.request.urlopen(url, timeout=2) as resp:
+                if resp.status == 200:
+                    return True
+        except Exception:
+            time.sleep(0.3)
+    return False
+
+def main():
+    proc = subprocess.Popen(
+        ["npx", "vite", "preview", "--port", str(PORT), "--strictPort", "--host", "127.0.0.1"],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    errors = []
+    try:
+        if not wait_for_server(URL):
+            raise RuntimeError("Preview server did not start in time")
+
+        with sync_playwright() as p:
+            browser = p.chromium.launch(
+                executable_path="/usr/bin/google-chrome",
+                headless=True,
+                args=[
+                    "--no-sandbox",
+                    "--disable-setuid-sandbox",
+                    "--disable-dev-shm-usage",
+                    "--use-gl=angle",
+                    "--use-angle=swiftshader",
+                    "--enable-unsafe-swiftshader",
+                    "--ignore-gpu-blocklist",
+                ],
+            )
+
+            # ---- Desktop 1366x768 ----
+            ctx = browser.new_context(viewport={"width": 1366, "height": 768})
+            page = ctx.new_page()
+            page.on("pageerror", lambda e: errors.append(f"desktop pageerror: {e}"))
+            page.on("console", lambda m: errors.append(f"desktop console.error: {m.text}") if m.type == "error" else None)
+            page.on("response", lambda r: errors.append(f"desktop http {r.status}: {r.url}") if r.status >= 400 else None)
+
+            page.goto(URL, wait_until="domcontentloaded", timeout=20000)
+            page.wait_for_selector("#sim-canvas", timeout=15000)
+            page.wait_for_function("() => !!window.__AGORA_DEBUG__", timeout=15000)
+
+            # Verify zero horizontal overflow
+            overflow_d = page.evaluate("() => document.documentElement.scrollWidth > window.innerWidth + 1")
+            assert not overflow_d, "Desktop horizontal overflow detected"
+
+            # Wait for simulation to advance & citizens to move
+            snap1 = page.evaluate("() => window.__AGORA_DEBUG__.getSnapshot()")
+            assert snap1["lang"] == "fr", f"Expected FR default, got {snap1['lang']}"
+            assert snap1["theme"] == "dark", f"Expected dark default, got {snap1['theme']}"
+            assert snap1["livingCount"] >= 24, f"Expected >=24 living citizens, got {snap1['livingCount']}"
+
+            # Speed up to 10x briefly to confirm clear movement & time progress
+            page.click("#btn-speed-10")
+            page.wait_for_timeout(1800)
+            snap2 = page.evaluate("() => window.__AGORA_DEBUG__.getSnapshot()")
+            assert snap2["tick"] > snap1["tick"], f"Simulation tick did not advance: {snap1['tick']} -> {snap2['tick']}"
+
+            moved = any(
+                (abs(a["x"] - b["x"]) > 0.05 or abs(a["z"] - b["z"]) > 0.05)
+                for a, b in zip(snap1["citizensSample"], snap2["citizensSample"])
+            )
+            assert moved, "No citizen moved during simulation"
+
+            # Click a real citizen projected on the 3D canvas
+            clicked = False
+            for idx in range(min(15, snap2["livingCount"])):
+                pos = page.evaluate(f"() => window.__AGORA_DEBUG__.getCitizenScreenPos({idx})")
+                if pos and 60 < pos["x"] < 1300 and 60 < pos["y"] < 700:
+                    page.mouse.click(pos["x"], pos["y"])
+                    page.wait_for_timeout(250)
+                    sel = page.evaluate("() => window.__AGORA_DEBUG__.getSnapshot().selectedEntity")
+                    if sel and sel.get("kind") == "citizen":
+                        clicked = True
+                        break
+            assert clicked, "Could not select a citizen by clicking on the 3D canvas"
+            assert page.is_visible("#inspector-drawer"), "Inspector drawer did not open after citizen click"
+
+            # Test FR <-> EN toggle preserves simulation state
+            before_tick = page.evaluate("() => window.__AGORA_DEBUG__.getSnapshot().tick")
+            fr_title = page.title()
+            page.click("#btn-lang-toggle")
+            page.wait_for_timeout(200)
+            en_title = page.title()
+            after_tick = page.evaluate("() => window.__AGORA_DEBUG__.getSnapshot().tick")
+            assert fr_title != en_title, f"Title did not toggle: {fr_title} == {en_title}"
+            assert after_tick >= before_tick, "Language toggle reset simulation tick"
+
+            # Test DARK <-> PAPER toggle
+            page.click("#btn-theme-toggle")
+            page.wait_for_timeout(150)
+            theme_after = page.evaluate("() => document.documentElement.getAttribute('data-theme')")
+            assert theme_after == "paper", f"Theme toggle failed: {theme_after}"
+
+            # Test XSS probe in Direct Talk & Whisper
+            xss_payload = '<img src=x onerror="window.__xss=1"><script>window.__xss=1</script>'
+            page.click("#inspector-tab-talk")
+            page.fill("#direct-talk-input", xss_payload)
+            page.click("#btn-send-talk")
+            page.wait_for_timeout(200)
+            xss_exec = page.evaluate("() => Boolean(window.__xss)")
+            assert not xss_exec, "XSS payload executed in Direct Talk!"
+            talk_html_text = page.locator("#inspector-drawer .chat-log").inner_text()
+            assert "<img src=x" in talk_html_text, "XSS payload was not safely rendered as literal text"
+
+            # Also test God-Tools: weather & monolith
+            page.click("#btn-god-weather")
+            page.click("#btn-weather-storm")
+            page.wait_for_timeout(150)
+            assert page.evaluate("() => window.__AGORA_DEBUG__.getSnapshot().weather") == "storm"
+
+            page.click("#btn-god-monolith")
+            page.click("#btn-confirm-monolith")
+            page.wait_for_timeout(150)
+            assert page.evaluate("() => window.__AGORA_DEBUG__.getSnapshot().monoliths") >= 1
+
+            # Open Chronicle & Tech Tree tabs to verify no errors
+            page.click("#btn-toggle-chronicle")
+            page.click("#chronicle-tab-tech")
+            page.wait_for_timeout(150)
+            page.click("#chronicle-tab-archive")
+            page.wait_for_timeout(150)
+            page.screenshot(path="/tmp/agora-desktop.png")
+            ctx.close()
+
+            # ---- Mobile 390x844 ----
+            mctx = browser.new_context(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True)
+            mpage = mctx.new_page()
+            mpage.on("pageerror", lambda e: errors.append(f"mobile pageerror: {e}"))
+            mpage.on("console", lambda m: errors.append(f"mobile console.error: {m.text}") if m.type == "error" else None)
+
+            mpage.goto(URL, wait_until="domcontentloaded", timeout=20000)
+            mpage.wait_for_function("() => !!window.__AGORA_DEBUG__", timeout=15000)
+            mpage.wait_for_timeout(600)
+            overflow_m = mpage.evaluate("() => document.documentElement.scrollWidth > window.innerWidth + 1")
+            assert not overflow_m, "Mobile horizontal overflow detected at 390x844"
+            mpage.screenshot(path="/tmp/agora-mobile.png")
+            mctx.close()
+            browser.close()
+
+        if errors:
+            raise RuntimeError("Browser errors detected:\n" + "\n".join(errors))
+
+        print("Playwright verification PASSED (desktop 1366x768 + mobile 390x844).")
+        print(json.dumps({
+            "tickAdvanced": f"{snap1['tick']} -> {snap2['tick']}",
+            "livingCount": snap2["livingCount"],
+            "citizensMoved": moved,
+            "canvasCitizenSelected": clicked,
+            "langTitleSwitch": f"{fr_title} -> {en_title}",
+            "themeToggle": theme_after,
+            "xssSafe": not xss_exec,
+        }, indent=2))
+    finally:
+        proc.terminate()
+        try:
+            proc.wait(timeout=5)
+        except Exception:
+            proc.kill()
+
+if __name__ == "__main__":
+    main()

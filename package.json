@@ -1,0 +1,20 @@
+{
+  "name": "agora-genesis",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Interactive 3D real-time emergent AI civilization simulator with bilingual FR/EN interface and hybrid cognitive engine.",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview --port 4173 --strictPort",
+    "audit": "node scripts/static-audit.mjs",
+    "test:api": "node scripts/test-api-think.mjs"
+  },
+  "dependencies": {
+    "three": "^0.172.0"
+  },
+  "devDependencies": {
+    "vite": "^6.0.7"
+  }
+}

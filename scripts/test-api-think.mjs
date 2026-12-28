@@ -1,0 +1,120 @@
+import assert from 'node:assert/strict';
+import handler from '../api/think.js';
+
+function createMockRes() {
+  const headers = {};
+  let body = '';
+  return {
+    statusCode: 200,
+    setHeader(k, v) {
+      headers[k.toLowerCase()] = v;
+    },
+    getHeader(k) {
+      return headers[k.toLowerCase()];
+    },
+    end(chunk) {
+      body += chunk || '';
+    },
+    getJson() {
+      return JSON.parse(body);
+    },
+  };
+}
+
+async function run() {
+  // Ensure no env keys leak during fallback test
+  delete process.env.AI_GATEWAY_API_KEY;
+  delete process.env.LLM_API_KEY;
+
+  // 1. GET rejected with 405
+  {
+    const res = createMockRes();
+    await handler({ method: 'GET', body: {} }, res);
+    assert.equal(res.statusCode, 405);
+    assert.equal(res.getJson().error, 'method_not_allowed');
+  }
+
+  // 2. Invalid lang rejected with 400
+  {
+    const res = createMockRes();
+    await handler({ method: 'POST', body: { lang: 'de', taskType: 'user_chat', citizen: { name: 'Aline' } } }, res);
+    assert.equal(res.statusCode, 400);
+    assert.equal(res.getJson().error, 'invalid_lang');
+  }
+
+  // 3. Invalid taskType rejected with 400
+  {
+    const res = createMockRes();
+    await handler({ method: 'POST', body: { lang: 'fr', taskType: 'shell_exec', citizen: { name: 'Aline' } } }, res);
+    assert.equal(res.statusCode, 400);
+    assert.equal(res.getJson().error, 'invalid_task_type');
+  }
+
+  // 4. SSRF loopback / http BYOK rejected with 400
+  {
+    const res = createMockRes();
+    await handler({
+      method: 'POST',
+      body: {
+        lang: 'en',
+        taskType: 'user_chat',
+        citizen: { name: 'Aline' },
+        byok: { baseUrl: 'http://127.0.0.1:8080/v1', apiKey: 'test-key' },
+      },
+    }, res);
+    assert.equal(res.statusCode, 400);
+    assert.equal(res.getJson().error, 'invalid_byok_url');
+  }
+
+  {
+    const res = createMockRes();
+    await handler({
+      method: 'POST',
+      body: {
+        lang: 'en',
+        taskType: 'user_chat',
+        citizen: { name: 'Aline' },
+        byok: { baseUrl: 'https://169.254.169.254/latest/meta-data', apiKey: 'test-key' },
+      },
+    }, res);
+    assert.equal(res.statusCode, 400);
+    assert.equal(res.getJson().error, 'invalid_byok_url');
+  }
+
+  // 5. Valid payload without API key returns graceful 200 fallback
+  {
+    const res = createMockRes();
+    await handler({
+      method: 'POST',
+      body: {
+        lang: 'fr',
+        taskType: 'user_chat',
+        era: 1,
+        citizen: {
+          name: 'Aline Valen',
+          age: 28,
+          generation: 1,
+          vocation: 'scholar',
+          faction: 'none',
+          suspicion: 0,
+          anomalyCount: 0,
+        },
+        userMessage: 'Que vois-tu autour de la rivière ?',
+      },
+    }, res);
+    assert.equal(res.statusCode, 200);
+    const json = res.getJson();
+    assert.equal(json.ok, true);
+    assert.equal(json.mode, 'fallback');
+    assert.equal(json.reason, 'no_api_key_configured');
+    assert.equal(json.provider, 'local');
+    assert.equal(json.result, null);
+  }
+
+  console.log('api/think.js tests PASSED (6/6 assertions).');
+}
+
+run().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});
