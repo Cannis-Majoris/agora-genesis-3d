@@ -1,37 +1,50 @@
-import { el, clear } from './dom.js';
+import { el, clear, svgIcon } from './dom.js';
 import { t } from '../i18n/index.js';
 
 export function createGodTools({ sim, getSelectedCitizenId, onToast }) {
-  let activePopover = null; // null | 'spawn' | 'weather' | 'monolith' | 'whisper'
+  let activePopover = null;
   let shifted = false;
 
   const popoverHost = el('div');
   const labelEl = el('span', { className: 'god-label' });
 
+  const stockWood = el('span', { className: 'stock-chip' });
+  const stockFood = el('span', { className: 'stock-chip' });
+  const stockStone = el('span', { className: 'stock-chip' });
+  const stockOre = el('span', { className: 'stock-chip' });
+  const stockBar = el('div', { className: 'stock-strip' }, [stockWood, stockFood, stockStone, stockOre]);
+
+  const spawnText = el('span');
   const spawnBtn = el('button', {
     id: 'btn-god-spawn',
     type: 'button',
     className: 'btn btn-sm',
     onClick: () => toggle('spawn'),
-  });
+  }, [svgIcon('resource'), spawnText]);
+
+  const weatherText = el('span');
   const weatherBtn = el('button', {
     id: 'btn-god-weather',
     type: 'button',
     className: 'btn btn-sm',
     onClick: () => toggle('weather'),
-  });
+  }, [svgIcon('weather'), weatherText]);
+
+  const monolithText = el('span');
   const monolithBtn = el('button', {
     id: 'btn-god-monolith',
     type: 'button',
     className: 'btn btn-sm btn-accent',
     onClick: () => toggle('monolith'),
-  });
+  }, [svgIcon('monolith'), monolithText]);
+
+  const whisperText = el('span');
   const whisperBtn = el('button', {
     id: 'btn-god-whisper',
     type: 'button',
     className: 'btn btn-sm btn-warn',
     onClick: () => toggle('whisper'),
-  });
+  }, [svgIcon('whisper'), whisperText]);
 
   const popCapLabel = el('label', { className: 'god-label', for: 'pop-cap-slider' });
   const popCapValue = el('span', { className: 'mono tabular', text: String(sim.popCap) });
@@ -53,6 +66,7 @@ export function createGodTools({ sim, getSelectedCitizenId, onToast }) {
 
   const root = el('aside', { className: 'god-bar' }, [
     popoverHost,
+    stockBar,
     el('div', { className: 'god-row' }, [
       labelEl,
       spawnBtn,
@@ -197,14 +211,20 @@ export function createGodTools({ sim, getSelectedCitizenId, onToast }) {
   }
 
   function render() {
+    const sp = sim.world.stockpile;
+    stockWood.textContent = `${t('resources.wood')} ${Math.floor(sp.wood || 0)}`;
+    stockFood.textContent = `${t('resources.food')} ${Math.floor(sp.food || 0)}`;
+    stockStone.textContent = `${t('resources.stone')} ${Math.floor(sp.stone || 0)}`;
+    stockOre.textContent = `${t('resources.ore')} ${Math.floor(sp.ore || 0)}`;
+
     labelEl.textContent = t('god.label');
-    spawnBtn.textContent = t('god.spawn');
+    spawnText.textContent = t('god.spawn');
     spawnBtn.setAttribute('aria-pressed', activePopover === 'spawn' ? 'true' : 'false');
-    weatherBtn.textContent = t('god.weather');
+    weatherText.textContent = t('god.weather');
     weatherBtn.setAttribute('aria-pressed', activePopover === 'weather' ? 'true' : 'false');
-    monolithBtn.textContent = t('god.monolith');
+    monolithText.textContent = t('god.monolith');
     monolithBtn.setAttribute('aria-pressed', activePopover === 'monolith' ? 'true' : 'false');
-    whisperBtn.textContent = t('god.whisper');
+    whisperText.textContent = t('god.whisper');
     whisperBtn.setAttribute('aria-pressed', activePopover === 'whisper' ? 'true' : 'false');
     popCapLabel.textContent = t('god.popCap');
     popCapSlider.value = String(sim.popCap);

@@ -1,4 +1,7 @@
 const MAX_BODY_BYTES = 24 * 1024;
+const SERVER_RATE_LIMIT_PER_MIN = 20;
+const serverRequestTimes = [];
+
 const ALLOWED_TASKS = new Set([
   'user_chat',
   'anomaly_analysis',
@@ -26,6 +29,34 @@ const ALLOWED_ACTIONS = new Set([
   'experiment_measure',
   'inspect_monolith',
 ]);
+
+function checkServerRateLimit() {
+  const cutoff = Date.now() - 60000;
+  while (serverRequestTimes.length > 0 && serverRequestTimes[0] < cutoff) {
+    serverRequestTimes.shift();
+  }
+  if (serverRequestTimes.length >= SERVER_RATE_LIMIT_PER_MIN) {
+    return false;
+  }
+  serverRequestTimes.push(Date.now());
+  return true;
+}
+
+function getHeader(req, name) {
+  if (!req || !req.headers) return null;
+  const target = name.toLowerCase();
+  if (typeof req.headers.get === 'function') {
+    const val = req.headers.get(target);
+    return typeof val === 'string' && val.trim() ? val.trim() : null;
+  }
+  for (const [k, v] of Object.entries(req.headers)) {
+    if (k.toLowerCase() === target) {
+      if (Array.isArray(v) && v.length > 0) return String(v[0]).trim() || null;
+      if (typeof v === 'string' && v.trim()) return v.trim();
+    }
+  }
+  return null;
+}
 
 function isBlockedHostname(hostname) {
   const host = String(hostname || '').toLowerCase().replace(/^\[|\]$/g, '');
@@ -102,6 +133,12 @@ function sanitizeText(val, maxLen) {
   return cleaned.length > 0 ? cleaned : null;
 }
 
+function stripJsonFences(text) {
+  const trimmed = String(text || '').trim();
+  const fenced = trimmed.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i);
+  return fenced ? fenced[1].trim() : trimmed;
+}
+
 function validateLlmOutput(parsed) {
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
   const out = {};
@@ -132,6 +169,60 @@ function sendJson(res, status, payload) {
   res.setHeader('Cache-Control', 'no-store');
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.end(JSON.stringify(payload));
+}
+
+export function resolveProvider(req, payload) {
+  // 1. Optional user-supplied BYOK (HTTPS + SSRF validated)
+  if (payload?.byok && typeof payload.byok === 'object') {
+    const safeUrl = validateSafeHttpsBaseUrl(payload.byok.baseUrl);
+    if (!safeUrl) return { error: 'invalid_byok_url' };
+    const candidateKey = sanitizeText(payload.byok.apiKey, 260);
+    if (candidateKey) {
+      return {
+        apiKey: candidateKey,
+        baseUrl: safeUrl,
+        model: sanitizeText(payload.byok.model, 100) || 'gpt-4o-mini',
+        providerLabel: 'byok',
+      };
+    }
+  }
+
+  // 2. Explicit Vercel AI Gateway API key
+  if (process.env.AI_GATEWAY_API_KEY) {
+    return {
+      apiKey: process.env.AI_GATEWAY_API_KEY,
+      baseUrl: validateSafeHttpsBaseUrl(process.env.LLM_BASE_URL || 'https://ai-gateway.vercel.sh/v1')
+        || 'https://ai-gateway.vercel.sh/v1',
+      model: sanitizeText(process.env.LLM_MODEL, 100) || 'openai/gpt-4o-mini',
+      providerLabel: 'vercel-ai-gateway',
+    };
+  }
+
+  // 3. Generic OpenAI-compatible env var key
+  if (process.env.LLM_API_KEY) {
+    const baseUrl = validateSafeHttpsBaseUrl(process.env.LLM_BASE_URL || 'https://api.openai.com/v1');
+    if (!baseUrl) return { fallbackReason: 'invalid_server_base_url' };
+    return {
+      apiKey: process.env.LLM_API_KEY,
+      baseUrl,
+      model: sanitizeText(process.env.LLM_MODEL, 100) || 'gpt-4o-mini',
+      providerLabel: 'env-llm',
+    };
+  }
+
+  // 4. Automatic Vercel AI Gateway OIDC token (per-request header on Vercel Functions, env locally)
+  const oidcToken = getHeader(req, 'x-vercel-oidc-token') || sanitizeText(process.env.VERCEL_OIDC_TOKEN, 4096);
+  if (oidcToken) {
+    return {
+      apiKey: oidcToken,
+      baseUrl: validateSafeHttpsBaseUrl(process.env.LLM_BASE_URL || 'https://ai-gateway.vercel.sh/v1')
+        || 'https://ai-gateway.vercel.sh/v1',
+      model: sanitizeText(process.env.LLM_MODEL, 100) || 'openai/gpt-4o-mini',
+      providerLabel: 'vercel-ai-gateway-oidc',
+    };
+  }
+
+  return { fallbackReason: 'no_api_key_configured' };
 }
 
 export default async function handler(req, res) {
@@ -178,59 +269,31 @@ export default async function handler(req, res) {
     return sendJson(res, 400, { ok: false, error: 'invalid_user_message' });
   }
 
-  // Resolve credentials: optional user BYOK (validated) -> server env vars
-  let apiKey = null;
-  let baseUrl = null;
-  let model = null;
-  let providerLabel = 'local';
-
-  if (payload.byok && typeof payload.byok === 'object') {
-    const safeUrl = validateSafeHttpsBaseUrl(payload.byok.baseUrl);
-    if (!safeUrl) {
-      return sendJson(res, 400, { ok: false, error: 'invalid_byok_url' });
-    }
-    const candidateKey = sanitizeText(payload.byok.apiKey, 260);
-    if (candidateKey) {
-      apiKey = candidateKey;
-      baseUrl = safeUrl;
-      model = sanitizeText(payload.byok.model, 100) || 'gpt-4o-mini';
-      providerLabel = 'byok';
-    }
+  const resolved = resolveProvider(req, payload);
+  if (resolved.error) {
+    return sendJson(res, 400, { ok: false, error: resolved.error });
   }
-
-  if (!apiKey) {
-    if (process.env.AI_GATEWAY_API_KEY) {
-      apiKey = process.env.AI_GATEWAY_API_KEY;
-      baseUrl = validateSafeHttpsBaseUrl(process.env.LLM_BASE_URL || 'https://ai-gateway.vercel.sh/v1')
-        || 'https://ai-gateway.vercel.sh/v1';
-      model = sanitizeText(process.env.LLM_MODEL, 100) || 'openai/gpt-4o-mini';
-      providerLabel = 'vercel-ai-gateway';
-    } else if (process.env.LLM_API_KEY) {
-      apiKey = process.env.LLM_API_KEY;
-      baseUrl = validateSafeHttpsBaseUrl(process.env.LLM_BASE_URL || 'https://api.openai.com/v1');
-      if (!baseUrl) {
-        return sendJson(res, 200, {
-          ok: true,
-          mode: 'fallback',
-          reason: 'invalid_server_base_url',
-          provider: 'local',
-          result: null,
-        });
-      }
-      model = sanitizeText(process.env.LLM_MODEL, 100) || 'gpt-4o-mini';
-      providerLabel = 'env-llm';
-    }
-  }
-
-  if (!apiKey) {
+  if (!resolved.apiKey) {
     return sendJson(res, 200, {
       ok: true,
       mode: 'fallback',
-      reason: 'no_api_key_configured',
+      reason: resolved.fallbackReason || 'no_api_key_configured',
       provider: 'local',
       result: null,
     });
   }
+
+  if (!checkServerRateLimit()) {
+    return sendJson(res, 200, {
+      ok: true,
+      mode: 'fallback',
+      reason: 'server_rate_limited',
+      provider: 'local',
+      result: null,
+    });
+  }
+
+  const { apiKey, baseUrl, model, providerLabel } = resolved;
 
   const systemPrompt = lang === 'fr'
     ? [
@@ -313,7 +376,7 @@ export default async function handler(req, res) {
 
     let parsedOutput;
     try {
-      parsedOutput = JSON.parse(content);
+      parsedOutput = JSON.parse(stripJsonFences(content));
     } catch {
       return sendJson(res, 200, {
         ok: true,

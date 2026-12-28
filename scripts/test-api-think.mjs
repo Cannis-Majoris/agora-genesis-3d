@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import handler from '../api/think.js';
+import handler, { resolveProvider } from '../api/think.js';
 
 function createMockRes() {
   const headers = {};
@@ -111,7 +111,21 @@ async function run() {
     assert.equal(json.result, null);
   }
 
-  console.log('api/think.js tests PASSED (6/6 assertions).');
+  // 6. OIDC header resolves to Vercel AI Gateway without exposing env vars
+  {
+    const prevOidc = process.env.VERCEL_OIDC_TOKEN;
+    delete process.env.VERCEL_OIDC_TOKEN;
+    const resolved = resolveProvider(
+      { headers: { 'x-vercel-oidc-token': 'dummy-oidc-test-token' } },
+      { lang: 'fr', taskType: 'user_chat', citizen: { name: 'Aline' } }
+    );
+    assert.equal(resolved.providerLabel, 'vercel-ai-gateway-oidc');
+    assert.equal(resolved.baseUrl, 'https://ai-gateway.vercel.sh/v1');
+    assert.equal(resolved.model, 'openai/gpt-4o-mini');
+    if (prevOidc !== undefined) process.env.VERCEL_OIDC_TOKEN = prevOidc;
+  }
+
+  console.log('api/think.js tests PASSED (7/7 assertions).');
 }
 
 run().catch((err) => {

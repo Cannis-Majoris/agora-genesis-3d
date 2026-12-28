@@ -150,7 +150,7 @@ body {
   font-size: 10px;
   pointer-events: none;
   letter-spacing: 0.02em;
-  max-width: 520px;
+  max-width: 760px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -617,6 +617,37 @@ input[type="range"].fader:focus-visible {
   display: flex;
   flex-direction: column;
   gap: 10px;
+}
+
+.ui-icon {
+  display: inline-block;
+  flex-shrink: 0;
+  vertical-align: middle;
+}
+
+.stock-strip {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0;
+  align-self: flex-start;
+  border: 1px solid var(--border);
+  background-color: var(--surface-alt);
+}
+
+.stock-chip {
+  padding: 2px 7px;
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.03em;
+  color: var(--muted);
+  border-right: 1px solid var(--border);
+  white-space: nowrap;
+}
+
+.stock-chip:last-child {
+  border-right: 0;
 }
 
 /* Observer God-Tools compact bottom-left bar */

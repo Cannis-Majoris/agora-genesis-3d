@@ -5,10 +5,10 @@ import { addMemory } from './citizen.js';
 const STORAGE_KEY = 'agora_llm_config';
 
 const DEFAULT_CONFIG = {
-  mode: 'local', // 'local' | 'llm'
+  mode: 'llm', // 'local' | 'llm' (automatic Vercel AI Gateway OIDC with silent local fallback)
   provider: 'server', // 'server' | 'byok'
   baseUrl: 'https://api.openai.com/v1',
-  model: 'gpt-4o-mini',
+  model: 'openai/gpt-4o-mini',
   apiKey: '',
   rateLimitPerMin: 4,
 };

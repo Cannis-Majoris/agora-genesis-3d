@@ -1,4 +1,4 @@
-import { el, svgMark } from './dom.js';
+import { el, svgMark, svgIcon } from './dom.js';
 import { t, getLang, setLang } from '../i18n/index.js';
 import { TECH_TREE } from '../sim/techTree.js';
 
@@ -13,26 +13,29 @@ export function createTopRail({ sim, getTheme, onToggleTheme, onToggleChronicle,
   const popLabel = el('span', { className: 'metric-label' });
   const techLabel = el('span', { className: 'metric-label' });
 
+  const chronicleText = el('span');
   const chronicleBtn = el('button', {
     id: 'btn-toggle-chronicle',
     type: 'button',
     className: 'btn btn-sm',
     onClick: onToggleChronicle,
-  });
+  }, [svgIcon('chronicle'), chronicleText]);
 
+  const inspectorText = el('span');
   const inspectorBtn = el('button', {
     id: 'btn-toggle-inspector',
     type: 'button',
     className: 'btn btn-sm',
     onClick: onToggleInspector,
-  });
+  }, [svgIcon('inspector'), inspectorText]);
 
+  const pauseText = el('span');
   const pauseBtn = el('button', {
     id: 'btn-pause',
     type: 'button',
     className: 'btn btn-sm',
     onClick: () => sim.setPaused(!sim.paused),
-  });
+  }, [pauseText]);
 
   const speedBtns = [1, 2, 5, 10].map((spd) =>
     el('button', {
@@ -67,12 +70,13 @@ export function createTopRail({ sim, getTheme, onToggleTheme, onToggleChronicle,
     onClick: onOpenLlm,
   }, [llmDot, llmText]);
 
+  const saveText = el('span');
   const saveBtn = el('button', {
     id: 'btn-save-modal',
     type: 'button',
     className: 'btn btn-sm',
     onClick: onOpenSave,
-  });
+  }, [svgIcon('save'), saveText]);
 
   const root = el('header', { className: 'top-rail', role: 'banner' }, [
     el('div', { className: 'rail-section' }, [
@@ -107,12 +111,12 @@ export function createTopRail({ sim, getTheme, onToggleTheme, onToggleChronicle,
     techVal.textContent = `${sim.getDiscoveryCount()}/${TECH_TREE.length}`;
     weatherVal.textContent = t(`weather.${sim.world.weather}`);
 
-    chronicleBtn.textContent = t('rail.chronicleBtn');
+    chronicleText.textContent = t('rail.chronicleBtn');
     chronicleBtn.setAttribute('aria-pressed', uiState.leftOpen ? 'true' : 'false');
-    inspectorBtn.textContent = t('rail.inspectorBtn');
+    inspectorText.textContent = t('rail.inspectorBtn');
     inspectorBtn.setAttribute('aria-pressed', uiState.rightOpen ? 'true' : 'false');
 
-    pauseBtn.textContent = sim.paused ? t('rail.play') : t('rail.pause');
+    pauseText.textContent = sim.paused ? t('rail.play') : t('rail.pause');
     pauseBtn.setAttribute('aria-pressed', sim.paused ? 'true' : 'false');
     pauseBtn.setAttribute('aria-label', sim.paused ? t('rail.play') : t('rail.pause'));
 
@@ -137,7 +141,7 @@ export function createTopRail({ sim, getTheme, onToggleTheme, onToggleChronicle,
     llmText.textContent = llmStats.mode === 'llm' ? t('rail.llmBadgeActive') : t('rail.llmBadgeLocal');
     llmBtn.setAttribute('aria-label', t('rail.llmAria'));
 
-    saveBtn.textContent = t('rail.save');
+    saveText.textContent = t('rail.save');
     saveBtn.setAttribute('aria-label', t('rail.saveAria'));
   }
 

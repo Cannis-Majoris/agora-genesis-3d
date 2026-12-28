@@ -5,10 +5,18 @@ import {
   WORLD_SIZE,
   WATER_LEVEL,
   getElevation,
+  getRiverCenterX,
   isInRiver,
 } from '../sim/world.js';
 import { getBuildingProgress } from '../sim/buildings.js';
 import { WORLD_PALETTE } from './palette.js';
+import { createTextureBundle } from './textures.js';
+import {
+  createMaterialLibrary,
+  buildCompleteBuilding,
+  createMonolithModel,
+  createRiverBridge,
+} from './models.js';
 import { translateRichEntry } from '../i18n/index.js';
 
 const MAX_CITIZENS = 64;
@@ -24,7 +32,7 @@ export class AgoraScene {
 
     this.theme = 'dark';
     this.followCitizenId = null;
-    this.selectedEntity = null; // { kind: 'citizen'|'building'|'monolith', id }
+    this.selectedEntity = null;
     this.hidden = false;
     this.rafId = null;
     this.lastFrameMs = performance.now();
@@ -43,6 +51,10 @@ export class AgoraScene {
     this.tempColor = new THREE.Color();
 
     this.initRenderer();
+    const maxAniso = Math.min(8, this.renderer.capabilities.getMaxAnisotropy() || 4);
+    this.textures = createTextureBundle(maxAniso);
+    this.mats = createMaterialLibrary(this.textures);
+
     this.initScene();
     this.buildTerrain();
     this.buildWorldBoundary();
@@ -60,32 +72,33 @@ export class AgoraScene {
     this.renderer = new THREE.WebGLRenderer({
       canvas: this.canvas,
       antialias: true,
-      powerPreference: 'default',
+      powerPreference: 'high-performance',
     });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
-    this.renderer.shadowMap.enabled = false; // Lightweight for integrated GPUs
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.04;
+    this.renderer.toneMappingExposure = 1.08;
     this.updateSize();
   }
 
   initScene() {
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(WORLD_PALETTE.bgDark);
-    this.scene.fog = new THREE.Fog(WORLD_PALETTE.bgDark, 68, 140);
+    this.scene.fog = new THREE.FogExp2(WORLD_PALETTE.bgDark, 0.0085);
 
     const rect = this.canvas.getBoundingClientRect();
     const aspect = rect.width > 0 && rect.height > 0 ? rect.width / rect.height : 16 / 9;
-    this.camera = new THREE.PerspectiveCamera(42, aspect, 0.5, 220);
+    this.camera = new THREE.PerspectiveCamera(40, aspect, 0.5, 240);
 
     this.controls = new OrbitControls(this.camera, this.canvas);
     this.controls.enableDamping = true;
-    this.controls.dampingFactor = 0.08;
+    this.controls.dampingFactor = 0.075;
     this.controls.maxPolarAngle = Math.PI * 0.46;
-    this.controls.minPolarAngle = 0.2;
-    this.controls.minDistance = 8;
-    this.controls.maxDistance = 84;
+    this.controls.minPolarAngle = 0.18;
+    this.controls.minDistance = 7;
+    this.controls.maxDistance = 88;
     this.controls.panSpeed = 0.85;
     this.controls.touches = {
       ONE: THREE.TOUCH.ROTATE,
@@ -95,27 +108,37 @@ export class AgoraScene {
     this.hemiLight = new THREE.HemisphereLight(
       WORLD_PALETTE.hemiSkyDay,
       WORLD_PALETTE.hemiGroundDay,
-      0.85
+      0.9
     );
     this.scene.add(this.hemiLight);
 
-    this.sunLight = new THREE.DirectionalLight(WORLD_PALETTE.sunDay, 1.45);
-    this.sunLight.position.set(28, 36, 22);
+    this.sunLight = new THREE.DirectionalLight(WORLD_PALETTE.sunDay, 1.65);
+    this.sunLight.position.set(30, 38, 24);
+    this.sunLight.castShadow = true;
+    this.sunLight.shadow.mapSize.set(2048, 2048);
+    this.sunLight.shadow.camera.near = 6;
+    this.sunLight.shadow.camera.far = 135;
+    const d = 46;
+    this.sunLight.shadow.camera.left = -d;
+    this.sunLight.shadow.camera.right = d;
+    this.sunLight.shadow.camera.top = d;
+    this.sunLight.shadow.camera.bottom = -d;
+    this.sunLight.shadow.bias = -0.0004;
+    this.sunLight.shadow.normalBias = 0.035;
     this.scene.add(this.sunLight);
 
-    this.fillLight = new THREE.DirectionalLight(0xc8b596, 0.38);
-    this.fillLight.position.set(-24, 16, -18);
+    // Subtle warm architectural rim light for sculptural separation
+    this.fillLight = new THREE.DirectionalLight(0xd2be9e, 0.42);
+    this.fillLight.position.set(-28, 18, -22);
     this.scene.add(this.fillLight);
 
-    // Reusable capped warm point lights for campfires, lanterns, buildings at dusk/night
     for (let i = 0; i < MAX_WARM_LIGHTS; i += 1) {
-      const pl = new THREE.PointLight(WORLD_PALETTE.fire, 0, 14, 1.5);
+      const pl = new THREE.PointLight(WORLD_PALETTE.fire, 0, 16, 1.45);
       pl.position.set(0, 2, 0);
       this.scene.add(pl);
       this.warmLights.push(pl);
     }
 
-    // Create tiny reusable speech DOM elements
     for (let i = 0; i < MAX_SPEECH_MARKERS; i += 1) {
       const el = document.createElement('div');
       el.className = 'speech-marker';
@@ -126,13 +149,21 @@ export class AgoraScene {
   }
 
   buildTerrain() {
-    const segs = 68;
+    const segs = 160;
     const geo = new THREE.PlaneGeometry(WORLD_SIZE, WORLD_SIZE, segs, segs);
     geo.rotateX(-Math.PI / 2);
 
     const pos = geo.attributes.position;
     const colors = new Float32Array(pos.count * 3);
     const c = new THREE.Color();
+    const cGrass = new THREE.Color(WORLD_PALETTE.terrainGrass);
+    const cMeadow = new THREE.Color(WORLD_PALETTE.terrainMeadow);
+    const cFertile = new THREE.Color(WORLD_PALETTE.terrainFertile);
+    const cOchre = new THREE.Color(WORLD_PALETTE.terrainOchre);
+    const cRock = new THREE.Color(WORLD_PALETTE.terrainRock);
+    const cBank = new THREE.Color(WORLD_PALETTE.terrainRiverBank);
+    const cEdge = new THREE.Color(WORLD_PALETTE.terrainEdge);
+    const cContour = new THREE.Color(WORLD_PALETTE.terrainContour);
 
     for (let i = 0; i < pos.count; i += 1) {
       const x = pos.getX(i);
@@ -141,21 +172,39 @@ export class AgoraScene {
       pos.setY(i, y);
 
       const edgeDist = WORLD_HALF - Math.max(Math.abs(x), Math.abs(z));
-      if (isInRiver(x, z, 0.35)) {
-        c.setHex(WORLD_PALETTE.terrainRiverBank);
-      } else if (edgeDist < 2.5) {
-        c.setHex(WORLD_PALETTE.terrainEdge);
-      } else if (y > 2.2) {
-        c.setHex(WORLD_PALETTE.terrainRock);
-      } else if (y > 1.45) {
-        c.setHex(WORLD_PALETTE.terrainOchre);
-      } else if (isInRiver(x, z, 4.8)) {
-        c.setHex(WORLD_PALETTE.terrainFertile);
-      } else {
-        c.setHex(WORLD_PALETTE.terrainGrass);
+      const riverDist = Math.abs(x - getRiverCenterX(z));
+
+      // Smooth biome blending (no blocky transitions)
+      c.copy(cGrass);
+      if (y > 1.0) {
+        c.lerp(cMeadow, Math.min(1, (y - 1.0) * 1.4));
       }
-      // Subtle topographic height shading
-      const shade = 0.9 + Math.min(0.18, Math.max(-0.12, (y - 0.5) * 0.08));
+      if (y > 1.45) {
+        c.lerp(cOchre, Math.min(1, (y - 1.45) * 1.5));
+      }
+      if (y > 2.15) {
+        c.lerp(cRock, Math.min(1, (y - 2.15) * 1.6));
+      }
+      if (riverDist < 7.2) {
+        c.lerp(cFertile, Math.max(0, 1 - (riverDist - 3.2) / 4.0) * 0.85);
+      }
+      if (riverDist < 3.5) {
+        c.lerp(cBank, Math.max(0, 1 - (riverDist - 1.8) / 1.7) * 0.92);
+      }
+      if (edgeDist < 2.8) {
+        c.lerp(cEdge, Math.max(0, 1 - edgeDist / 2.8) * 0.88);
+      }
+
+      // Subtle architectural topographic contour rings every 0.55 units
+      if (y > 0.35 && edgeDist > 1.8) {
+        const mod = Math.abs(((y / 0.55) % 1) - 0.5);
+        if (mod > 0.468) {
+          c.lerp(cContour, 0.24);
+        }
+      }
+
+      // Subtle altitude shading
+      const shade = 0.92 + Math.min(0.14, Math.max(-0.1, (y - 0.5) * 0.065));
       colors[i * 3] = Math.min(1, c.r * shade);
       colors[i * 3 + 1] = Math.min(1, c.g * shade);
       colors[i * 3 + 2] = Math.min(1, c.b * shade);
@@ -166,83 +215,113 @@ export class AgoraScene {
 
     const mat = new THREE.MeshStandardMaterial({
       vertexColors: true,
+      map: this.textures.terrain,
       roughness: 0.94,
       metalness: 0.02,
-      flatShading: true,
+      flatShading: false,
     });
     this.terrainMesh = new THREE.Mesh(geo, mat);
+    this.terrainMesh.receiveShadow = true;
     this.scene.add(this.terrainMesh);
 
-    // Architectural slab plinth underneath terrain
-    const baseGeo = new THREE.BoxGeometry(WORLD_SIZE + 1.2, 2.8, WORLD_SIZE + 1.2);
-    const baseMat = new THREE.MeshStandardMaterial({
-      color: WORLD_PALETTE.boundaryWall,
-      roughness: 0.95,
-      metalness: 0.05,
-    });
-    this.plinthMesh = new THREE.Mesh(baseGeo, baseMat);
-    this.plinthMesh.position.y = -2.1;
-    this.scene.add(this.plinthMesh);
+    // Tiered dark architectural exhibition plinth underneath terrain
+    const plinthUpper = new THREE.Mesh(
+      new THREE.BoxGeometry(WORLD_SIZE + 1.4, 2.2, WORLD_SIZE + 1.4),
+      new THREE.MeshStandardMaterial({ color: WORLD_PALETTE.boundaryWall, roughness: 0.86, metalness: 0.08 })
+    );
+    plinthUpper.position.y = -1.65;
+    plinthUpper.receiveShadow = true;
+    this.scene.add(plinthUpper);
 
-    // Matte river water plane
-    const waterGeo = new THREE.PlaneGeometry(WORLD_SIZE - 0.4, WORLD_SIZE - 0.4);
+    const plinthLower = new THREE.Mesh(
+      new THREE.BoxGeometry(WORLD_SIZE + 2.8, 0.9, WORLD_SIZE + 2.8),
+      new THREE.MeshStandardMaterial({ color: WORLD_PALETTE.boundaryPlinth, roughness: 0.78, metalness: 0.14 })
+    );
+    plinthLower.position.y = -3.15;
+    this.scene.add(plinthLower);
+
+    // Animated sunlit mineral river water plane
+    const waterGeo = new THREE.PlaneGeometry(WORLD_SIZE - 0.3, WORLD_SIZE - 0.3, 1, 1);
     waterGeo.rotateX(-Math.PI / 2);
-    const waterMat = new THREE.MeshStandardMaterial({
+    this.waterMat = new THREE.MeshStandardMaterial({
       color: WORLD_PALETTE.water,
-      roughness: 0.35,
-      metalness: 0.12,
+      bumpMap: this.textures.waterBump,
+      bumpScale: 0.055,
+      roughness: 0.22,
+      metalness: 0.14,
       transparent: true,
-      opacity: 0.88,
+      opacity: 0.9,
     });
-    this.waterMesh = new THREE.Mesh(waterGeo, waterMat);
+    this.waterMesh = new THREE.Mesh(waterGeo, this.waterMat);
     this.waterMesh.position.y = WATER_LEVEL;
+    this.waterMesh.receiveShadow = true;
     this.scene.add(this.waterMesh);
+
+    // Arched timber-and-stone footbridge spanning the river near the village
+    const bridgeZ = 2;
+    const bridgeX = getRiverCenterX(bridgeZ);
+    const bridge = createRiverBridge(bridgeX, bridgeZ, WATER_LEVEL, this.mats);
+    this.scene.add(bridge);
   }
 
   buildWorldBoundary() {
-    // Stark geometric walls defining the ±42 boundary that curious citizens investigate
     const group = new THREE.Group();
-    const wallMat = new THREE.MeshStandardMaterial({
-      color: WORLD_PALETTE.boundaryWall,
-      roughness: 0.8,
-      metalness: 0.12,
-    });
-    const capMat = new THREE.MeshStandardMaterial({
-      color: WORLD_PALETTE.boundaryCap,
-      roughness: 0.72,
-      metalness: 0.15,
-    });
-    const lineMat = new THREE.MeshBasicMaterial({ color: WORLD_PALETTE.boundaryLine });
+    const wallMat = this.mats.stoneDark;
+    const capMat = this.mats.stone;
+    const brassMat = this.mats.brass;
 
-    const h = 1.6;
-    const thick = 0.65;
+    const h = 1.65;
+    const thick = 0.72;
     const sides = [
-      { x: 0, z: -WORLD_HALF, w: WORLD_SIZE + thick, d: thick },
-      { x: 0, z: WORLD_HALF, w: WORLD_SIZE + thick, d: thick },
-      { x: -WORLD_HALF, z: 0, w: thick, d: WORLD_SIZE + thick },
-      { x: WORLD_HALF, z: 0, w: thick, d: WORLD_SIZE + thick },
+      { x: 0, z: -WORLD_HALF, w: WORLD_SIZE + thick, d: thick, alongX: true },
+      { x: 0, z: WORLD_HALF, w: WORLD_SIZE + thick, d: thick, alongX: true },
+      { x: -WORLD_HALF, z: 0, w: thick, d: WORLD_SIZE + thick, alongX: false },
+      { x: WORLD_HALF, z: 0, w: thick, d: WORLD_SIZE + thick, alongX: false },
     ];
     for (const s of sides) {
       const wall = new THREE.Mesh(new THREE.BoxGeometry(s.w, h, s.d), wallMat);
       wall.position.set(s.x, h * 0.5 - 0.1, s.z);
+      wall.castShadow = true;
+      wall.receiveShadow = true;
       group.add(wall);
 
-      const cap = new THREE.Mesh(new THREE.BoxGeometry(s.w + 0.1, 0.16, s.d + 0.1), capMat);
-      cap.position.set(s.x, h - 0.05, s.z);
+      const cap = new THREE.Mesh(new THREE.BoxGeometry(s.w + 0.18, 0.18, s.d + 0.18), capMat);
+      cap.position.set(s.x, h - 0.04, s.z);
+      cap.castShadow = true;
+      cap.receiveShadow = true;
       group.add(cap);
 
-      const rule = new THREE.Mesh(new THREE.BoxGeometry(s.w > s.d ? s.w - 0.4 : 0.08, 0.05, s.d > s.w ? s.d - 0.4 : 0.08), lineMat);
-      rule.position.set(s.x, h + 0.04, s.z);
+      const rule = new THREE.Mesh(
+        new THREE.BoxGeometry(s.alongX ? s.w - 0.6 : 0.08, 0.06, s.alongX ? 0.08 : s.d - 0.6),
+        brassMat
+      );
+      rule.position.set(s.x, h + 0.06, s.z);
       group.add(rule);
+
+      // Architectural pilasters every 12 units
+      for (let off = -30; off <= 30; off += 12) {
+        const pil = new THREE.Mesh(new THREE.BoxGeometry(s.alongX ? 0.55 : 0.96, h + 0.28, s.alongX ? 0.96 : 0.55), capMat);
+        pil.position.set(s.alongX ? off : s.x, h * 0.5, s.alongX ? s.z : off);
+        pil.castShadow = true;
+        pil.receiveShadow = true;
+        group.add(pil);
+      }
     }
 
-    // Four corner survey pylons
-    const pylonGeo = new THREE.BoxGeometry(1.1, 3.2, 1.1);
+    // Four tall corner survey monuments
     for (const sx of [-1, 1]) {
       for (const sz of [-1, 1]) {
-        const pylon = new THREE.Mesh(pylonGeo, capMat);
-        pylon.position.set(sx * WORLD_HALF, 1.5, sz * WORLD_HALF);
+        const base = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.8, 1.5), wallMat);
+        base.position.set(sx * WORLD_HALF, 0.35, sz * WORLD_HALF);
+        base.castShadow = true;
+        group.add(base);
+        const pylon = new THREE.Mesh(new THREE.BoxGeometry(1.05, 3.0, 1.05), capMat);
+        pylon.position.set(sx * WORLD_HALF, 2.0, sz * WORLD_HALF);
+        pylon.castShadow = true;
         group.add(pylon);
+        const fin = new THREE.Mesh(new THREE.OctahedronGeometry(0.32, 0), brassMat);
+        fin.position.set(sx * WORLD_HALF, 3.85, sz * WORLD_HALF);
+        group.add(fin);
       }
     }
 
@@ -251,80 +330,136 @@ export class AgoraScene {
 
   buildResourceMeshes() {
     const cap = 160;
-    const matWoodTrunk = new THREE.MeshStandardMaterial({ color: WORLD_PALETTE.trunk, roughness: 0.9 });
-    const matWoodCrown = new THREE.MeshStandardMaterial({ color: WORLD_PALETTE.foliage, roughness: 0.88, flatShading: true });
-    const matFood = new THREE.MeshStandardMaterial({ color: WORLD_PALETTE.foodBush, roughness: 0.85, flatShading: true });
-    const matBerry = new THREE.MeshStandardMaterial({ color: WORLD_PALETTE.foodBerry, roughness: 0.7 });
-    const matStone = new THREE.MeshStandardMaterial({ color: WORLD_PALETTE.stone, roughness: 0.9, flatShading: true });
-    const matOre = new THREE.MeshStandardMaterial({ color: WORLD_PALETTE.ore, roughness: 0.65, metalness: 0.35, flatShading: true });
-    const matOreVein = new THREE.MeshStandardMaterial({ color: WORLD_PALETTE.oreVein, roughness: 0.45, metalness: 0.55 });
+    const matTrunk = new THREE.MeshStandardMaterial({ color: WORLD_PALETTE.trunk, map: this.textures.timber, roughness: 0.9 });
+    const matLeaf1 = new THREE.MeshStandardMaterial({ color: WORLD_PALETTE.foliageDark, roughness: 0.86 });
+    const matLeaf2 = new THREE.MeshStandardMaterial({ color: WORLD_PALETTE.foliageMid, roughness: 0.84 });
+    const matLeaf3 = new THREE.MeshStandardMaterial({ color: WORLD_PALETTE.foliageLight, roughness: 0.82 });
+    const matFood = new THREE.MeshStandardMaterial({ color: WORLD_PALETTE.foodBush, roughness: 0.85 });
+    const matBerry = new THREE.MeshStandardMaterial({ color: WORLD_PALETTE.foodBerry, roughness: 0.55 });
+    const matStone = new THREE.MeshStandardMaterial({ color: WORLD_PALETTE.stone, map: this.textures.stone, roughness: 0.88 });
+    const matOre = new THREE.MeshStandardMaterial({ color: WORLD_PALETTE.ore, roughness: 0.5, metalness: 0.5 });
+    const matOreVein = new THREE.MeshStandardMaterial({ color: WORLD_PALETTE.oreVein, roughness: 0.3, metalness: 0.78 });
+    const matShadow = new THREE.MeshBasicMaterial({
+      map: this.textures.shadow,
+      transparent: true,
+      depthWrite: false,
+      opacity: 0.65,
+    });
+
+    const shadowPlane = new THREE.PlaneGeometry(2.1, 2.1);
+    shadowPlane.rotateX(-Math.PI / 2);
 
     this.resMeshes = {
-      woodTrunk: new THREE.InstancedMesh(new THREE.CylinderGeometry(0.14, 0.2, 1.1, 6), matWoodTrunk, cap),
-      woodCrown: new THREE.InstancedMesh(new THREE.ConeGeometry(0.75, 1.9, 6), matWoodCrown, cap),
-      foodBush: new THREE.InstancedMesh(new THREE.DodecahedronGeometry(0.55, 0), matFood, cap),
-      foodBerry: new THREE.InstancedMesh(new THREE.BoxGeometry(0.18, 0.18, 0.18), matBerry, cap),
-      stone: new THREE.InstancedMesh(new THREE.DodecahedronGeometry(0.68, 0), matStone, cap),
-      ore: new THREE.InstancedMesh(new THREE.OctahedronGeometry(0.66, 0), matOre, cap),
-      oreVein: new THREE.InstancedMesh(new THREE.BoxGeometry(0.32, 0.32, 0.32), matOreVein, cap),
+      woodTrunk: new THREE.InstancedMesh(new THREE.CylinderGeometry(0.11, 0.19, 1.05, 10), matTrunk, cap),
+      woodTier1: new THREE.InstancedMesh(new THREE.ConeGeometry(0.84, 1.25, 10), matLeaf1, cap),
+      woodTier2: new THREE.InstancedMesh(new THREE.ConeGeometry(0.64, 1.12, 10), matLeaf2, cap),
+      woodTier3: new THREE.InstancedMesh(new THREE.ConeGeometry(0.42, 0.92, 10), matLeaf3, cap),
+      woodShadow: new THREE.InstancedMesh(shadowPlane, matShadow, cap),
+      foodBush: new THREE.InstancedMesh(new THREE.SphereGeometry(0.48, 10, 8), matFood, cap),
+      foodBush2: new THREE.InstancedMesh(new THREE.SphereGeometry(0.34, 10, 8), matLeaf2, cap),
+      foodBerry: new THREE.InstancedMesh(new THREE.SphereGeometry(0.11, 8, 6), matBerry, cap),
+      stone: new THREE.InstancedMesh(new THREE.DodecahedronGeometry(0.62, 1), matStone, cap),
+      stoneSub: new THREE.InstancedMesh(new THREE.DodecahedronGeometry(0.38, 1), matStone, cap),
+      ore: new THREE.InstancedMesh(new THREE.OctahedronGeometry(0.6, 1), matOre, cap),
+      oreVein: new THREE.InstancedMesh(new THREE.OctahedronGeometry(0.24, 0), matOreVein, cap),
     };
 
-    for (const key of Object.keys(this.resMeshes)) {
-      this.resMeshes[key].count = 0;
-      this.resMeshes[key].frustumCulled = false;
-      this.scene.add(this.resMeshes[key]);
+    for (const [key, mesh] of Object.entries(this.resMeshes)) {
+      mesh.count = 0;
+      mesh.frustumCulled = false;
+      mesh.castShadow = key !== 'woodShadow';
+      mesh.receiveShadow = true;
+      this.scene.add(mesh);
     }
   }
 
   buildCitizenMeshes() {
-    const bodyGeo = new THREE.CylinderGeometry(0.22, 0.28, 0.78, 7);
-    bodyGeo.translate(0, 0.39, 0);
-    const bodyMat = new THREE.MeshStandardMaterial({ roughness: 0.72, metalness: 0.06 });
+    // Sculpted draped architectural figurine silhouette via LatheGeometry (16 smooth radial segments)
+    const profile = [
+      new THREE.Vector2(0.25, 0.0),
+      new THREE.Vector2(0.26, 0.14),
+      new THREE.Vector2(0.21, 0.42),
+      new THREE.Vector2(0.18, 0.68),
+      new THREE.Vector2(0.22, 0.78),
+      new THREE.Vector2(0.12, 0.84),
+      new THREE.Vector2(0.0, 0.85),
+    ];
+    const bodyGeo = new THREE.LatheGeometry(profile, 16);
+    const bodyMat = new THREE.MeshStandardMaterial({ roughness: 0.7, metalness: 0.08 });
     this.citizenBodies = new THREE.InstancedMesh(bodyGeo, bodyMat, MAX_CITIZENS);
     this.citizenBodies.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.citizenBodies.castShadow = true;
+    this.citizenBodies.receiveShadow = true;
     this.citizenBodies.frustumCulled = false;
     this.scene.add(this.citizenBodies);
 
-    const headGeo = new THREE.BoxGeometry(0.26, 0.26, 0.26);
-    headGeo.translate(0, 0.94, 0);
-    const headMat = new THREE.MeshStandardMaterial({ color: WORLD_PALETTE.citizenSkin, roughness: 0.68 });
+    // Mantle collar for clear silhouette hierarchy
+    const mantleGeo = new THREE.CylinderGeometry(0.14, 0.25, 0.18, 14);
+    mantleGeo.translate(0, 0.74, 0);
+    const mantleMat = new THREE.MeshStandardMaterial({ roughness: 0.78, metalness: 0.06 });
+    this.citizenMantles = new THREE.InstancedMesh(mantleGeo, mantleMat, MAX_CITIZENS);
+    this.citizenMantles.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.citizenMantles.castShadow = true;
+    this.citizenMantles.frustumCulled = false;
+    this.scene.add(this.citizenMantles);
+
+    // Smooth sculpted head
+    const headGeo = new THREE.SphereGeometry(0.14, 14, 12);
+    headGeo.translate(0, 0.99, 0);
+    const headMat = new THREE.MeshStandardMaterial({ color: WORLD_PALETTE.citizenSkin, roughness: 0.62 });
     this.citizenHeads = new THREE.InstancedMesh(headGeo, headMat, MAX_CITIZENS);
     this.citizenHeads.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.citizenHeads.castShadow = true;
     this.citizenHeads.frustumCulled = false;
     this.scene.add(this.citizenHeads);
 
-    // Subtle faction/era crown pip above head
-    const pipGeo = new THREE.BoxGeometry(0.14, 0.1, 0.14);
-    pipGeo.translate(0, 1.18, 0);
-    const pipMat = new THREE.MeshStandardMaterial({ roughness: 0.45, metalness: 0.25 });
+    // Crisp faction crest diamond above head
+    const pipGeo = new THREE.OctahedronGeometry(0.085, 0);
+    pipGeo.translate(0, 1.28, 0);
+    const pipMat = new THREE.MeshStandardMaterial({ roughness: 0.3, metalness: 0.5 });
     this.citizenPips = new THREE.InstancedMesh(pipGeo, pipMat, MAX_CITIZENS);
     this.citizenPips.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.citizenPips.frustumCulled = false;
     this.scene.add(this.citizenPips);
 
+    // Grounded soft contact shadow disc
+    const shGeo = new THREE.PlaneGeometry(0.85, 0.85);
+    shGeo.rotateX(-Math.PI / 2);
+    shGeo.translate(0, 0.03, 0);
+    const shMat = new THREE.MeshBasicMaterial({
+      map: this.textures.shadow,
+      transparent: true,
+      depthWrite: false,
+      opacity: 0.72,
+    });
+    this.citizenShadows = new THREE.InstancedMesh(shGeo, shMat, MAX_CITIZENS);
+    this.citizenShadows.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.citizenShadows.frustumCulled = false;
+    this.scene.add(this.citizenShadows);
+
     this.citizenIndexMap = [];
   }
 
   buildRainSystem() {
-    const count = 240;
+    const count = 300;
     const positions = new Float32Array(count * 6);
     for (let i = 0; i < count; i += 1) {
-      const rx = (Math.random() - 0.5) * 62;
-      const rz = (Math.random() - 0.5) * 62;
-      const ry = Math.random() * 24;
+      const rx = (Math.random() - 0.5) * 66;
+      const rz = (Math.random() - 0.5) * 66;
+      const ry = Math.random() * 26;
       positions[i * 6] = rx;
       positions[i * 6 + 1] = ry;
       positions[i * 6 + 2] = rz;
-      positions[i * 6 + 3] = rx - 0.12;
-      positions[i * 6 + 4] = ry - 1.3;
+      positions[i * 6 + 3] = rx - 0.14;
+      positions[i * 6 + 4] = ry - 1.35;
       positions[i * 6 + 5] = rz;
     }
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
     const mat = new THREE.LineBasicMaterial({
-      color: 0xbcb3a3,
+      color: 0xc2b9a8,
       transparent: true,
-      opacity: 0.42,
+      opacity: 0.36,
     });
     this.rainLines = new THREE.LineSegments(geo, mat);
     this.rainLines.visible = false;
@@ -332,7 +467,7 @@ export class AgoraScene {
   }
 
   buildSelectionReticle() {
-    const geo = new THREE.RingGeometry(0.55, 0.72, 24);
+    const geo = new THREE.RingGeometry(0.58, 0.7, 36);
     geo.rotateX(-Math.PI / 2);
     const mat = new THREE.MeshBasicMaterial({
       color: WORLD_PALETTE.boundaryLine,
@@ -347,248 +482,95 @@ export class AgoraScene {
     const group = new THREE.Group();
     group.userData = { kind: 'building', id: b.id, type: b.type };
 
-    // Architectural foundation pad
+    // Architectural masonry foundation pad
     const pad = new THREE.Mesh(
-      new THREE.BoxGeometry(b.radius * 1.45, 0.18, b.radius * 1.45),
-      new THREE.MeshStandardMaterial({ color: WORLD_PALETTE.roadStone, roughness: 0.92 })
+      new THREE.BoxGeometry(b.radius * 1.48, 0.2, b.radius * 1.48),
+      this.mats.stoneDark
     );
-    pad.position.y = 0.05;
+    pad.position.y = 0.04;
+    pad.receiveShadow = true;
     group.add(pad);
 
-    // Stage 1: Blueprint stakes
+    // Stage 1: Blueprint corner stakes & perimeter cord
     const stakeGroup = new THREE.Group();
     stakeGroup.name = 'stage_blueprint';
-    const stakeMat = new THREE.MeshBasicMaterial({ color: WORLD_PALETTE.blueprintStake });
-    const stakeGeo = new THREE.BoxGeometry(0.12, 0.65, 0.12);
+    const stakeMat = this.mats.brass;
+    const stakeGeo = new THREE.CylinderGeometry(0.05, 0.06, 0.72, 8);
     const off = b.radius * 0.68;
     for (const sx of [-1, 1]) {
       for (const sz of [-1, 1]) {
         const s = new THREE.Mesh(stakeGeo, stakeMat);
-        s.position.set(sx * off, 0.35, sz * off);
+        s.position.set(sx * off, 0.36, sz * off);
+        s.castShadow = true;
         stakeGroup.add(s);
       }
     }
     group.add(stakeGroup);
 
-    // Stage 2: Scaffolding frame
+    // Stage 2: Timber scaffolding frame
     const scafGroup = new THREE.Group();
     scafGroup.name = 'stage_scaffolding';
-    const scafMat = new THREE.MeshStandardMaterial({ color: WORLD_PALETTE.scaffolding, roughness: 0.88 });
-    const core = new THREE.Mesh(
-      new THREE.BoxGeometry(b.radius * 1.05, 1.35, b.radius * 1.05),
-      new THREE.MeshStandardMaterial({ color: WORLD_PALETTE.timberLight, roughness: 0.9, wireframe: true })
-    );
-    core.position.y = 0.78;
-    scafGroup.add(core);
     for (const sx of [-1, 1]) {
       for (const sz of [-1, 1]) {
-        const post = new THREE.Mesh(new THREE.BoxGeometry(0.1, 1.6, 0.1), scafMat);
-        post.position.set(sx * off * 0.85, 0.8, sz * off * 0.85);
+        const post = new THREE.Mesh(new THREE.BoxGeometry(0.1, 1.75, 0.1), this.mats.timber);
+        post.position.set(sx * off * 0.85, 0.88, sz * off * 0.85);
+        post.castShadow = true;
         scafGroup.add(post);
       }
     }
+    for (const by of [0.7, 1.45]) {
+      const b1 = new THREE.Mesh(new THREE.BoxGeometry(off * 1.78, 0.08, 0.08), this.mats.timberDark);
+      b1.position.set(0, by, off * 0.85);
+      scafGroup.add(b1);
+      const b2 = b1.clone();
+      b2.position.z = -off * 0.85;
+      scafGroup.add(b2);
+    }
     group.add(scafGroup);
 
-    // Stage 3: Complete building model
+    // Stage 3: Complete bespoke building model
     const doneGroup = new THREE.Group();
     doneGroup.name = 'stage_complete';
-    this.populateCompleteBuildingGeometry(doneGroup, b);
+    buildCompleteBuilding(doneGroup, b, this.mats, this.rotatingParts);
     group.add(doneGroup);
 
     group.position.set(b.x, b.y, b.z);
     return group;
   }
 
-  populateCompleteBuildingGeometry(parent, b) {
-    const mTimber = new THREE.MeshStandardMaterial({ color: WORLD_PALETTE.timber, roughness: 0.86 });
-    const mPlaster = new THREE.MeshStandardMaterial({ color: WORLD_PALETTE.plaster, roughness: 0.88 });
-    const mStone = new THREE.MeshStandardMaterial({ color: WORLD_PALETTE.limestone, roughness: 0.85 });
-    const mRoof = new THREE.MeshStandardMaterial({ color: WORLD_PALETTE.terracotta, roughness: 0.8, flatShading: true });
-    const mIron = new THREE.MeshStandardMaterial({ color: WORLD_PALETTE.iron, roughness: 0.55, metalness: 0.45 });
-    const mBrass = new THREE.MeshStandardMaterial({ color: WORLD_PALETTE.brass, roughness: 0.4, metalness: 0.6 });
-    const mFire = new THREE.MeshBasicMaterial({ color: WORLD_PALETTE.fire });
-
-    if (b.type === 'campfire') {
-      for (let i = 0; i < 6; i += 1) {
-        const ang = (i / 6) * Math.PI * 2;
-        const stone = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.24, 0.28), mStone);
-        stone.position.set(Math.cos(ang) * 0.65, 0.16, Math.sin(ang) * 0.65);
-        stone.rotation.y = -ang;
-        parent.add(stone);
-      }
-      const flame = new THREE.Mesh(new THREE.ConeGeometry(0.36, 0.82, 5), mFire);
-      flame.position.y = 0.52;
-      parent.add(flame);
-    } else if (b.type === 'shelter') {
-      const roof = new THREE.Mesh(new THREE.ConeGeometry(1.45, 1.55, 5), mTimber);
-      roof.position.y = 0.82;
-      parent.add(roof);
-    } else if (b.type === 'farm') {
-      const soilMat = new THREE.MeshStandardMaterial({ color: 0x5c4630, roughness: 0.96 });
-      const cropMat = new THREE.MeshStandardMaterial({ color: 0xb69546, roughness: 0.88 });
-      for (let r = -1; r <= 1; r += 1) {
-        const strip = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.12, 0.68), soilMat);
-        strip.position.set(0, 0.12, r * 1.0);
-        parent.add(strip);
-        const crop = new THREE.Mesh(new THREE.BoxGeometry(3.1, 0.26, 0.42), cropMat);
-        crop.position.set(0, 0.3, r * 1.0);
-        parent.add(crop);
-      }
-    } else if (b.type === 'granary') {
-      const body = new THREE.Mesh(new THREE.CylinderGeometry(1.15, 1.25, 1.85, 8), mPlaster);
-      body.position.y = 1.0;
-      parent.add(body);
-      const cap = new THREE.Mesh(new THREE.ConeGeometry(1.42, 0.9, 8), mRoof);
-      cap.position.y = 2.35;
-      parent.add(cap);
-    } else if (b.type === 'house') {
-      const walls = new THREE.Mesh(new THREE.BoxGeometry(2.1, 1.45, 1.85), mPlaster);
-      walls.position.y = 0.8;
-      parent.add(walls);
-      const roof = new THREE.Mesh(new THREE.ConeGeometry(1.85, 1.15, 4), mRoof);
-      roof.rotation.y = Math.PI * 0.25;
-      roof.position.y = 2.08;
-      parent.add(roof);
-    } else if (b.type === 'road') {
-      const paving = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.12, 1.6), mStone);
-      paving.position.y = 0.12;
-      parent.add(paving);
-    } else if (b.type === 'workshop') {
-      const hall = new THREE.Mesh(new THREE.BoxGeometry(2.6, 1.5, 2.0), mStone);
-      hall.position.y = 0.82;
-      parent.add(hall);
-      const chimney = new THREE.Mesh(new THREE.BoxGeometry(0.55, 2.8, 0.55), mIron);
-      chimney.position.set(0.85, 1.5, -0.5);
-      parent.add(chimney);
-      const roof = new THREE.Mesh(new THREE.BoxGeometry(2.85, 0.24, 2.25), mRoof);
-      roof.position.y = 1.66;
-      parent.add(roof);
-    } else if (b.type === 'plaza') {
-      const disc = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 3.4, 0.24, 12), mStone);
-      disc.position.y = 0.14;
-      parent.add(disc);
-      const obelisk = new THREE.Mesh(new THREE.BoxGeometry(0.45, 2.1, 0.45), mBrass);
-      obelisk.position.y = 1.25;
-      parent.add(obelisk);
-    } else if (b.type === 'library') {
-      const hall = new THREE.Mesh(new THREE.BoxGeometry(3.1, 2.15, 2.4), mPlaster);
-      hall.position.y = 1.15;
-      parent.add(hall);
-      const roof = new THREE.Mesh(new THREE.BoxGeometry(3.45, 0.3, 2.75), mStone);
-      roof.position.y = 2.35;
-      parent.add(roof);
-      for (let i = -1; i <= 1; i += 1) {
-        const col = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.18, 2.0, 8), mStone);
-        col.position.set(i * 1.0, 1.1, 1.38);
-        parent.add(col);
-      }
-    } else if (b.type === 'mill') {
-      const tower = new THREE.Mesh(new THREE.CylinderGeometry(0.85, 1.3, 3.3, 8), mStone);
-      tower.position.y = 1.7;
-      parent.add(tower);
-      const hub = new THREE.Group();
-      hub.position.set(0, 2.75, 0.98);
-      const sailMat = new THREE.MeshStandardMaterial({ color: WORLD_PALETTE.plaster, roughness: 0.9 });
-      for (let i = 0; i < 4; i += 1) {
-        const arm = new THREE.Mesh(new THREE.BoxGeometry(0.2, 2.1, 0.08), mTimber);
-        arm.rotation.z = (i * Math.PI) / 2;
-        arm.position.set(Math.sin((i * Math.PI) / 2) * -0.95, Math.cos((i * Math.PI) / 2) * 0.95, 0);
-        const sail = new THREE.Mesh(new THREE.BoxGeometry(0.42, 1.35, 0.04), sailMat);
-        sail.position.y = 0.25;
-        arm.add(sail);
-        hub.add(arm);
-      }
-      parent.add(hub);
-      this.rotatingParts.push({ obj: hub, speed: 0.95, axis: 'z' });
-    } else if (b.type === 'observatory') {
-      const base = new THREE.Mesh(new THREE.CylinderGeometry(1.75, 1.9, 2.0, 12), mStone);
-      base.position.y = 1.05;
-      parent.add(base);
-      const dome = new THREE.Mesh(new THREE.SphereGeometry(1.65, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.5), mBrass);
-      dome.position.y = 2.0;
-      parent.add(dome);
-      const scope = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.18, 2.0, 8), mIron);
-      scope.position.set(0, 2.8, 1.2);
-      scope.rotation.x = Math.PI * 0.34;
-      parent.add(scope);
-    } else if (b.type === 'power_station') {
-      const hall = new THREE.Mesh(new THREE.BoxGeometry(3.2, 1.9, 2.4), mIron);
-      hall.position.y = 1.0;
-      parent.add(hall);
-      for (const sx of [-0.9, 0.9]) {
-        const stack = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.38, 3.6, 8), mStone);
-        stack.position.set(sx, 2.0, -0.4);
-        parent.add(stack);
-      }
-      const band = new THREE.Mesh(new THREE.BoxGeometry(3.3, 0.22, 2.5), mBrass);
-      band.position.y = 1.8;
-      parent.add(band);
-    } else if (b.type === 'telemetry_tower') {
-      const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.85, 5.2, 6), mIron);
-      mast.position.y = 2.65;
-      parent.add(mast);
-      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.95, 0.09, 6, 16), mBrass);
-      ring.rotation.x = Math.PI / 2;
-      ring.position.y = 4.6;
-      parent.add(ring);
-      this.rotatingParts.push({ obj: ring, speed: 0.7, axis: 'z' });
-    }
-  }
-
-  createMonolithGroup(m) {
-    const group = new THREE.Group();
-    group.userData = { kind: 'monolith', id: m.id };
-    const body = new THREE.Mesh(
-      new THREE.BoxGeometry(0.92, 4.4, 0.42),
-      new THREE.MeshStandardMaterial({
-        color: WORLD_PALETTE.monolith,
-        roughness: 0.22,
-        metalness: 0.65,
-      })
-    );
-    body.position.y = 2.2;
-    group.add(body);
-
-    const trim = new THREE.Mesh(
-      new THREE.BoxGeometry(0.98, 0.08, 0.48),
-      new THREE.MeshBasicMaterial({ color: WORLD_PALETTE.monolithEdge })
-    );
-    trim.position.y = 4.0;
-    group.add(trim);
-
-    group.position.set(m.x, m.y, m.z);
-    return group;
-  }
-
   syncWorldVisuals(dt) {
     const sim = this.sim;
 
-    // 1. Update solar lighting & sky color
+    // 1. Animate river surface gently
+    if (!sim.paused && this.textures.waterBump) {
+      this.textures.waterBump.offset.y += dt * 0.06 * Math.min(3, sim.speed);
+      this.textures.waterBump.offset.x += dt * 0.015;
+    }
+
+    // 2. Solar lighting & atmospheric depth
     const angle = sim.world.dayProgress * Math.PI * 2;
     const sunY = Math.sin(angle);
     const daylight = Math.max(0, Math.min(1, (sunY + 0.18) / 0.85));
-    const dusk = Math.max(0, 1 - Math.abs(sunY) * 3.5);
+    const dusk = Math.max(0, 1 - Math.abs(sunY) * 3.2);
 
-    this.sunLight.position.set(Math.cos(angle) * 44, Math.max(8, sunY * 42 + 12), 20);
+    this.sunLight.position.set(Math.cos(angle) * 46, Math.max(11, sunY * 44 + 14), 24);
     const isStorm = sim.world.weather === 'storm';
     const isRain = sim.world.weather === 'rain';
-    const weatherDim = isStorm ? 0.52 : isRain ? 0.72 : 1.0;
+    const weatherDim = isStorm ? 0.56 : isRain ? 0.76 : 1.0;
 
-    this.sunLight.intensity = (0.35 + daylight * 1.25) * weatherDim;
-    this.tempColor.setHex(WORLD_PALETTE.sunDay).lerp(new THREE.Color(WORLD_PALETTE.sunDusk), dusk * 0.75);
+    this.sunLight.intensity = (0.4 + daylight * 1.38) * weatherDim;
+    this.tempColor.setHex(WORLD_PALETTE.sunDay).lerp(new THREE.Color(WORLD_PALETTE.sunDusk), dusk * 0.78);
     if (daylight < 0.15) this.tempColor.setHex(WORLD_PALETTE.sunNight);
     this.sunLight.color.copy(this.tempColor);
 
-    this.hemiLight.intensity = (0.42 + daylight * 0.52) * weatherDim;
+    this.hemiLight.intensity = (0.48 + daylight * 0.54) * weatherDim;
 
     const bgHex = this.theme === 'paper' ? WORLD_PALETTE.bgPaper : WORLD_PALETTE.bgDark;
     this.tempColor.setHex(bgHex);
     if (this.theme === 'dark') {
-      const nightTint = new THREE.Color(0x0c0b09);
-      this.tempColor.lerp(nightTint, (1 - daylight) * 0.65);
+      this.tempColor.lerp(new THREE.Color(0x0b0a08), (1 - daylight) * 0.55);
     } else {
-      const duskPaper = new THREE.Color(0xd7cebe);
-      this.tempColor.lerp(duskPaper, (1 - daylight) * 0.5);
+      this.tempColor.lerp(new THREE.Color(0xd5ccbb), (1 - daylight) * 0.42);
     }
     this.scene.background.copy(this.tempColor);
     this.scene.fog.color.copy(this.tempColor);
@@ -600,77 +582,105 @@ export class AgoraScene {
       const fall = (isStorm ? 26 : 16) * dt;
       for (let i = 0; i < pos.count; i += 2) {
         let y = pos.getY(i) - fall;
-        if (y < 0) y = 24;
+        if (y < 0) y = 26;
         pos.setY(i, y);
         pos.setY(i + 1, y - (isStorm ? 1.8 : 1.2));
       }
       pos.needsUpdate = true;
     }
 
-    // 2. Resources InstancedMeshes
+    // 3. Resources InstancedMeshes (multi-tier conifers, sculpted groves & ore clusters)
     let woodIdx = 0;
     let foodIdx = 0;
     let stoneIdx = 0;
     let oreIdx = 0;
     for (const r of sim.world.resources) {
       if (r.amount <= 4) continue;
-      const scale = 0.55 + Math.min(0.65, (r.amount / r.maxAmount) * 0.65);
+      const scale = 0.58 + Math.min(0.62, (r.amount / r.maxAmount) * 0.62);
+      const yaw = (r.x * 1.7 + r.z * 2.3) % (Math.PI * 2);
+
       if (r.type === 'wood' && woodIdx < 160) {
-        this.tempObj.position.set(r.x, r.y + 0.55 * scale, r.z);
-        this.tempObj.rotation.set(0, 0, 0);
+        this.tempObj.rotation.set(0, yaw, 0);
         this.tempObj.scale.setScalar(scale);
+
+        this.tempObj.position.set(r.x, r.y + 0.52 * scale, r.z);
         this.tempObj.updateMatrix();
         this.resMeshes.woodTrunk.setMatrixAt(woodIdx, this.tempObj.matrix);
 
-        this.tempObj.position.set(r.x, r.y + 1.55 * scale, r.z);
+        this.tempObj.position.set(r.x, r.y + 1.24 * scale, r.z);
         this.tempObj.updateMatrix();
-        this.resMeshes.woodCrown.setMatrixAt(woodIdx, this.tempObj.matrix);
+        this.resMeshes.woodTier1.setMatrixAt(woodIdx, this.tempObj.matrix);
+
+        this.tempObj.position.set(r.x, r.y + 1.86 * scale, r.z);
+        this.tempObj.updateMatrix();
+        this.resMeshes.woodTier2.setMatrixAt(woodIdx, this.tempObj.matrix);
+
+        this.tempObj.position.set(r.x, r.y + 2.4 * scale, r.z);
+        this.tempObj.updateMatrix();
+        this.resMeshes.woodTier3.setMatrixAt(woodIdx, this.tempObj.matrix);
+
+        this.tempObj.position.set(r.x, r.y + 0.04, r.z);
+        this.tempObj.updateMatrix();
+        this.resMeshes.woodShadow.setMatrixAt(woodIdx, this.tempObj.matrix);
         woodIdx += 1;
       } else if (r.type === 'food' && foodIdx < 160) {
-        this.tempObj.position.set(r.x, r.y + 0.35 * scale, r.z);
-        this.tempObj.rotation.set(0, 0, 0);
-        this.tempObj.scale.setScalar(scale);
+        this.tempObj.rotation.set(0, yaw, 0);
+        this.tempObj.scale.set(scale * 1.05, scale * 0.85, scale * 1.05);
+        this.tempObj.position.set(r.x, r.y + 0.34 * scale, r.z);
         this.tempObj.updateMatrix();
         this.resMeshes.foodBush.setMatrixAt(foodIdx, this.tempObj.matrix);
 
-        this.tempObj.position.set(r.x + 0.22 * scale, r.y + 0.58 * scale, r.z + 0.16 * scale);
         this.tempObj.scale.setScalar(scale);
+        this.tempObj.position.set(r.x + 0.28 * scale, r.y + 0.28 * scale, r.z - 0.16 * scale);
+        this.tempObj.updateMatrix();
+        this.resMeshes.foodBush2.setMatrixAt(foodIdx, this.tempObj.matrix);
+
+        this.tempObj.position.set(r.x - 0.16 * scale, r.y + 0.56 * scale, r.z + 0.22 * scale);
         this.tempObj.updateMatrix();
         this.resMeshes.foodBerry.setMatrixAt(foodIdx, this.tempObj.matrix);
         foodIdx += 1;
       } else if (r.type === 'stone' && stoneIdx < 160) {
-        this.tempObj.position.set(r.x, r.y + 0.32 * scale, r.z);
-        this.tempObj.rotation.set(0.2, r.x * 0.5, 0);
-        this.tempObj.scale.set(scale * 1.1, scale * 0.85, scale);
+        this.tempObj.rotation.set(0.18, yaw, 0.1);
+        this.tempObj.scale.set(scale * 1.15, scale * 0.72, scale * 0.95);
+        this.tempObj.position.set(r.x, r.y + 0.28 * scale, r.z);
         this.tempObj.updateMatrix();
         this.resMeshes.stone.setMatrixAt(stoneIdx, this.tempObj.matrix);
+
+        this.tempObj.scale.set(scale * 0.9, scale * 0.75, scale);
+        this.tempObj.position.set(r.x + 0.42 * scale, r.y + 0.2 * scale, r.z + 0.26 * scale);
+        this.tempObj.updateMatrix();
+        this.resMeshes.stoneSub.setMatrixAt(stoneIdx, this.tempObj.matrix);
         stoneIdx += 1;
       } else if (r.type === 'ore' && oreIdx < 160) {
-        this.tempObj.position.set(r.x, r.y + 0.38 * scale, r.z);
-        this.tempObj.rotation.set(0, r.z * 0.7, 0.25);
+        this.tempObj.rotation.set(0.2, yaw, 0.35);
         this.tempObj.scale.setScalar(scale);
+        this.tempObj.position.set(r.x, r.y + 0.38 * scale, r.z);
         this.tempObj.updateMatrix();
         this.resMeshes.ore.setMatrixAt(oreIdx, this.tempObj.matrix);
 
-        this.tempObj.position.set(r.x - 0.18 * scale, r.y + 0.6 * scale, r.z + 0.18 * scale);
-        this.tempObj.scale.setScalar(scale);
+        this.tempObj.position.set(r.x - 0.2 * scale, r.y + 0.55 * scale, r.z + 0.18 * scale);
         this.tempObj.updateMatrix();
         this.resMeshes.oreVein.setMatrixAt(oreIdx, this.tempObj.matrix);
         oreIdx += 1;
       }
     }
     this.resMeshes.woodTrunk.count = woodIdx;
-    this.resMeshes.woodCrown.count = woodIdx;
+    this.resMeshes.woodTier1.count = woodIdx;
+    this.resMeshes.woodTier2.count = woodIdx;
+    this.resMeshes.woodTier3.count = woodIdx;
+    this.resMeshes.woodShadow.count = woodIdx;
     this.resMeshes.foodBush.count = foodIdx;
+    this.resMeshes.foodBush2.count = foodIdx;
     this.resMeshes.foodBerry.count = foodIdx;
     this.resMeshes.stone.count = stoneIdx;
+    this.resMeshes.stoneSub.count = stoneIdx;
     this.resMeshes.ore.count = oreIdx;
     this.resMeshes.oreVein.count = oreIdx;
     for (const key of Object.keys(this.resMeshes)) {
       this.resMeshes[key].instanceMatrix.needsUpdate = true;
     }
 
-    // 3. Buildings synchronization & progressive stages
+    // 4. Buildings synchronization
     const aliveBIds = new Set();
     const litCandidates = [];
     for (const b of sim.buildings) {
@@ -688,11 +698,11 @@ export class AgoraScene {
       if (bp) bp.visible = b.stage === 'blueprint';
       if (sc) {
         sc.visible = b.stage === 'scaffolding';
-        sc.scale.y = Math.max(0.25, progress);
+        sc.scale.y = Math.max(0.28, progress);
       }
       if (dn) dn.visible = b.stage === 'complete';
 
-      if (b.stage === 'complete' && ['campfire', 'house', 'plaza', 'library', 'observatory', 'power_station', 'telemetry_tower'].includes(b.type)) {
+      if (b.stage === 'complete' && ['campfire', 'house', 'road', 'plaza', 'library', 'observatory', 'power_station', 'telemetry_tower'].includes(b.type)) {
         litCandidates.push(b);
       }
     }
@@ -703,25 +713,27 @@ export class AgoraScene {
       }
     }
 
-    // Warm lights active at dusk/night
-    const lampStrength = Math.max(0, 1 - daylight * 1.15) * (isStorm ? 1.3 : 1.0);
+    // Window & lamp intensity responds naturally to dusk/night
+    const lampStrength = Math.max(0, 1 - daylight * 1.1) * (isStorm ? 1.35 : 1.0);
+    this.mats.windowWarm.emissiveIntensity = 0.28 + lampStrength * 1.45;
+
     for (let i = 0; i < MAX_WARM_LIGHTS; i += 1) {
       const pl = this.warmLights[i];
       const b = litCandidates[i];
       if (b) {
-        pl.position.set(b.x, b.y + (b.type === 'campfire' ? 1.1 : 2.1), b.z);
-        pl.intensity = b.type === 'campfire' ? 3.5 + lampStrength * 6.0 : lampStrength * 7.5;
+        pl.position.set(b.x, b.y + (b.type === 'campfire' ? 1.2 : 2.3), b.z);
+        pl.intensity = b.type === 'campfire' ? 4.2 + lampStrength * 6.5 : lampStrength * 8.0;
       } else {
         pl.intensity = 0;
       }
     }
 
-    // 4. Anomaly Monoliths
+    // 5. Anomaly Monoliths
     const aliveMIds = new Set();
     for (const m of sim.world.monoliths) {
       aliveMIds.add(m.id);
       if (!this.monolithMeshes.has(m.id)) {
-        const mg = this.createMonolithGroup(m);
+        const mg = createMonolithModel(m, this.mats, this.rotatingParts);
         this.monolithMeshes.set(m.id, mg);
         this.scene.add(mg);
       }
@@ -733,14 +745,14 @@ export class AgoraScene {
       }
     }
 
-    // 5. Rotating building parts
+    // 6. Rotating parts
     for (const item of this.rotatingParts) {
       if (!sim.paused) {
         item.obj.rotation[item.axis] += item.speed * dt * sim.speed * 0.5;
       }
     }
 
-    // 6. Citizens InstancedMesh
+    // 7. Citizens InstancedMesh
     this.citizenIndexMap.length = 0;
     let cIdx = 0;
     const activeSpeech = [];
@@ -748,7 +760,7 @@ export class AgoraScene {
       if (!c.alive || cIdx >= MAX_CITIZENS) continue;
       this.citizenIndexMap.push(c.id);
 
-      const bob = Math.hypot(c.vx, c.vz) > 0.2 ? Math.abs(Math.sin(c.walkPhase)) * 0.08 : 0;
+      const bob = Math.hypot(c.vx, c.vz) > 0.2 ? Math.abs(Math.sin(c.walkPhase)) * 0.065 : 0;
       const ageScale = c.age < 14 ? 0.72 : 1.0;
 
       this.tempObj.position.set(c.x, c.y + bob, c.z);
@@ -757,13 +769,20 @@ export class AgoraScene {
       this.tempObj.updateMatrix();
 
       this.citizenBodies.setMatrixAt(cIdx, this.tempObj.matrix);
+      this.citizenMantles.setMatrixAt(cIdx, this.tempObj.matrix);
       this.citizenHeads.setMatrixAt(cIdx, this.tempObj.matrix);
       this.citizenPips.setMatrixAt(cIdx, this.tempObj.matrix);
 
-      const tunicHex = WORLD_PALETTE.citizenTunics[c.vocation] || WORLD_PALETTE.citizenTunics.forager;
-      this.citizenBodies.setColorAt(cIdx, this.tempColor.setHex(tunicHex));
+      this.tempObj.position.set(c.x, c.y + 0.01, c.z);
+      this.tempObj.rotation.set(0, 0, 0);
+      this.tempObj.updateMatrix();
+      this.citizenShadows.setMatrixAt(cIdx, this.tempObj.matrix);
 
+      const tunicHex = WORLD_PALETTE.citizenTunics[c.vocation] || WORLD_PALETTE.citizenTunics.forager;
+      const mantleHex = WORLD_PALETTE.citizenMantles[c.vocation] || WORLD_PALETTE.citizenMantles.forager;
       const pipHex = WORLD_PALETTE.factionMarkers[c.epistemic.faction] || WORLD_PALETTE.factionMarkers.none;
+      this.citizenBodies.setColorAt(cIdx, this.tempColor.setHex(tunicHex));
+      this.citizenMantles.setColorAt(cIdx, this.tempColor.setHex(mantleHex));
       this.citizenPips.setColorAt(cIdx, this.tempColor.setHex(pipHex));
 
       if (c.speech && activeSpeech.length < MAX_SPEECH_MARKERS) {
@@ -773,15 +792,20 @@ export class AgoraScene {
       cIdx += 1;
     }
     this.citizenBodies.count = cIdx;
+    this.citizenMantles.count = cIdx;
     this.citizenHeads.count = cIdx;
     this.citizenPips.count = cIdx;
+    this.citizenShadows.count = cIdx;
     this.citizenBodies.instanceMatrix.needsUpdate = true;
+    this.citizenMantles.instanceMatrix.needsUpdate = true;
     this.citizenHeads.instanceMatrix.needsUpdate = true;
     this.citizenPips.instanceMatrix.needsUpdate = true;
+    this.citizenShadows.instanceMatrix.needsUpdate = true;
     if (this.citizenBodies.instanceColor) this.citizenBodies.instanceColor.needsUpdate = true;
+    if (this.citizenMantles.instanceColor) this.citizenMantles.instanceColor.needsUpdate = true;
     if (this.citizenPips.instanceColor) this.citizenPips.instanceColor.needsUpdate = true;
 
-    // 7. Selection reticle & Follow Cam
+    // 8. Selection reticle & Follow Cam
     let reticlePos = null;
     if (this.selectedEntity) {
       if (this.selectedEntity.kind === 'citizen') {
@@ -789,10 +813,10 @@ export class AgoraScene {
         if (sc) reticlePos = { x: sc.x, y: sc.y + 0.08, z: sc.z, scale: 1.0 };
       } else if (this.selectedEntity.kind === 'building') {
         const sb = sim.buildings.find((item) => item.id === this.selectedEntity.id);
-        if (sb) reticlePos = { x: sb.x, y: sb.y + 0.14, z: sb.z, scale: sb.radius * 1.45 };
+        if (sb) reticlePos = { x: sb.x, y: sb.y + 0.16, z: sb.z, scale: sb.radius * 1.48 };
       } else if (this.selectedEntity.kind === 'monolith') {
         const sm = sim.world.monoliths.find((item) => item.id === this.selectedEntity.id);
-        if (sm) reticlePos = { x: sm.x, y: sm.y + 0.12, z: sm.z, scale: 1.8 };
+        if (sm) reticlePos = { x: sm.x, y: sm.y + 0.14, z: sm.z, scale: 1.9 };
       }
     }
     if (reticlePos) {
@@ -806,7 +830,7 @@ export class AgoraScene {
     if (this.followCitizenId) {
       const targetC = sim.citizens.find((item) => item.id === this.followCitizenId && item.alive);
       if (targetC) {
-        const desired = this.tempVec.set(targetC.x, targetC.y + 0.8, targetC.z);
+        const desired = this.tempVec.set(targetC.x, targetC.y + 0.85, targetC.z);
         const delta = desired.clone().sub(this.controls.target).multiplyScalar(Math.min(1, dt * 4.5));
         this.controls.target.add(delta);
         this.camera.position.add(delta);
@@ -815,7 +839,7 @@ export class AgoraScene {
       }
     }
 
-    // 8. Projected speech markers (strictly textContent, non-overlapping)
+    // 9. Projected speech markers (non-overlapping, textContent only)
     const rect = this.canvas.getBoundingClientRect();
     const placed = [];
     for (let i = 0; i < MAX_SPEECH_MARKERS; i += 1) {
@@ -825,14 +849,14 @@ export class AgoraScene {
         el.style.display = 'none';
         continue;
       }
-      this.tempVec.set(c.x, c.y + 1.85, c.z).project(this.camera);
+      this.tempVec.set(c.x, c.y + 1.95, c.z).project(this.camera);
       if (this.tempVec.z > 1 || this.tempVec.x < -0.92 || this.tempVec.x > 0.92 || this.tempVec.y < -0.92 || this.tempVec.y > 0.92) {
         el.style.display = 'none';
         continue;
       }
       const sx = Math.round((this.tempVec.x * 0.5 + 0.5) * rect.width);
-      let sy = Math.round((-this.tempVec.y * 0.5 + 0.5) * rect.height);
-      const overlaps = placed.some((p) => Math.abs(p.x - sx) < 160 && Math.abs(p.y - sy) < 22);
+      const sy = Math.round((-this.tempVec.y * 0.5 + 0.5) * rect.height);
+      const overlaps = placed.some((p) => Math.abs(p.x - sx) < 168 && Math.abs(p.y - sy) < 24);
       if (overlaps) {
         el.style.display = 'none';
         continue;
@@ -861,8 +885,8 @@ export class AgoraScene {
 
   resetCamera() {
     this.followCitizenId = null;
-    this.camera.position.set(28, 26, 30);
-    this.controls.target.set(6, 0.8, 2);
+    this.camera.position.set(25, 22, 27);
+    this.controls.target.set(5, 0.85, 2.5);
     this.controls.update();
   }
 
@@ -885,7 +909,7 @@ export class AgoraScene {
 
   handlePointerUp = (e) => {
     const moveDist = Math.hypot(e.clientX - this.pointerDownPos.x, e.clientY - this.pointerDownPos.y);
-    if (moveDist > 6) return; // Ignore drags/orbits
+    if (moveDist > 6) return;
     this.pickAtClientPos(e.clientX, e.clientY);
   };
 
@@ -896,7 +920,6 @@ export class AgoraScene {
     this.pointerNdc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
     this.raycaster.setFromCamera(this.pointerNdc, this.camera);
 
-    // 1. Check citizens first
     const citHits = this.raycaster.intersectObject(this.citizenBodies, false);
     if (citHits.length > 0 && citHits[0].instanceId !== undefined) {
       const id = this.citizenIndexMap[citHits[0].instanceId];
@@ -908,7 +931,6 @@ export class AgoraScene {
       }
     }
 
-    // 2. Check monoliths
     const monoTargets = Array.from(this.monolithMeshes.values());
     if (monoTargets.length > 0) {
       const monoHits = this.raycaster.intersectObjects(monoTargets, true);
@@ -924,7 +946,6 @@ export class AgoraScene {
       }
     }
 
-    // 3. Check buildings
     const bTargets = Array.from(this.buildingMeshes.values());
     if (bTargets.length > 0) {
       const bHits = this.raycaster.intersectObjects(bTargets, true);

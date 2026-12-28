@@ -4,7 +4,7 @@ import time
 import json
 from playwright.sync_api import sync_playwright
 
-PORT = 4173
+PORT = 4176
 URL = f"http://127.0.0.1:{PORT}/"
 
 def wait_for_server(url, timeout=15):
@@ -60,6 +60,10 @@ def main():
             # Verify zero horizontal overflow
             overflow_d = page.evaluate("() => document.documentElement.scrollWidth > window.innerWidth + 1")
             assert not overflow_d, "Desktop horizontal overflow detected"
+
+            # Wait for soft-shadowed scene to settle & capture clean STUDIO DARK hero view
+            page.wait_for_timeout(900)
+            page.screenshot(path="/tmp/agora-dark.png")
 
             # Wait for simulation to advance & citizens to move
             snap1 = page.evaluate("() => window.__AGORA_DEBUG__.getSnapshot()")
@@ -137,7 +141,7 @@ def main():
             page.wait_for_timeout(150)
             page.click("#chronicle-tab-archive")
             page.wait_for_timeout(150)
-            page.screenshot(path="/tmp/agora-desktop.png")
+            page.screenshot(path="/tmp/agora-paper.png")
             ctx.close()
 
             # ---- Mobile 390x844 ----
