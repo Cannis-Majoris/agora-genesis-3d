@@ -85,6 +85,8 @@ export function evaluateFaction(citizen) {
 
 export function recordAnomaly(sim, citizen, type, details = {}) {
   if (!citizen || !citizen.alive) return false;
+  const veil = sim.worldParams?.simulationVeil ?? 90;
+  if (veil >= 95) return false;
   if (!citizen.epistemic.bayesian) {
     citizen.epistemic.bayesian = createBayesianState(citizen.traits);
   }
@@ -101,13 +103,14 @@ export function recordAnomaly(sim, citizen, type, details = {}) {
   const curiosityFactor = 0.65 + citizen.traits.curiosity * 0.7;
   const iqBoost = Math.max(0.75, Math.min(1.8, (citizen.iq || 132) / 120));
   const noiseDamp = Math.max(0.55, 1.0 - ((sim.worldParams?.misinfoNoise ?? 22) / 240));
+  const veilDamp = Math.max(0.22, 1.0 - veil / 112);
   const skillVal = citizen.skills?.ai_science ?? citizen.skills?.scholarship ?? 20;
   const educationFactor = (0.7 + (skillVal / 100) * 0.6 + (sim.era - 1) * 0.08) * iqBoost * noiseDamp;
   const skepticismDamp = type === 'time_jump' || type === 'weather_shift'
     ? Math.max(0.55, 1.15 - citizen.traits.skepticism * 0.45)
     : 1.0;
 
-  const deltaLogOdds = Math.log(lr) * curiosityFactor * educationFactor * skepticismDamp * 0.68;
+  const deltaLogOdds = Math.log(lr) * curiosityFactor * educationFactor * skepticismDamp * veilDamp * 0.68;
   citizen.epistemic.bayesian.logOdds = Math.round((citizen.epistemic.bayesian.logOdds + deltaLogOdds) * 1000) / 1000;
   citizen.epistemic.bayesian.evidenceLog.unshift({
     type,
@@ -210,6 +213,9 @@ export function recordAnomaly(sim, citizen, type, details = {}) {
 
 export function propagateSocialBelief(sim, speaker, listener, strength = 0.35) {
   if (!speaker || !listener || !speaker.alive || !listener.alive) return;
+  const veil = sim.worldParams?.simulationVeil ?? 90;
+  const effStrength = strength * Math.max(0, 1 - veil / 100);
+  if (effStrength <= 0.02) return;
   if (!speaker.epistemic.bayesian) speaker.epistemic.bayesian = createBayesianState(speaker.traits);
   if (!listener.epistemic.bayesian) listener.epistemic.bayesian = createBayesianState(listener.traits);
 
@@ -220,7 +226,7 @@ export function propagateSocialBelief(sim, speaker, listener, strength = 0.35) {
   const diff = speaker.epistemic.bayesian.logOdds - listener.epistemic.bayesian.logOdds;
   if (Math.abs(diff) < 0.08) return;
 
-  const shift = Math.max(-0.6, Math.min(0.75, diff * strength * trustWeight * (0.55 + listener.traits.curiosity * 0.45)));
+  const shift = Math.max(-0.6, Math.min(0.75, diff * effStrength * trustWeight * (0.55 + listener.traits.curiosity * 0.45)));
   listener.epistemic.bayesian.logOdds = Math.round((listener.epistemic.bayesian.logOdds + shift) * 1000) / 1000;
   syncPosterior(listener);
   evaluateFaction(listener);

@@ -191,7 +191,28 @@ async function run() {
     assert.equal(res.getJson().mode, 'fallback');
   }
 
-  console.log('api/think.js tests PASSED (15/15 assertions).');
+  // 10. Reality veil & naturalized custom prompt payload accepted cleanly
+  {
+    const res = createMockRes();
+    await handler({
+      method: 'POST',
+      body: {
+        lang: 'fr',
+        taskType: 'inquiry_synthesis',
+        realismVeil: 95,
+        customTitle: 'Micro-réseaux solaires',
+        customPrompt: 'Comment déployer une énergie locale abordable dans chaque quartier ?',
+        citizen: { name: 'Lina Moreau', vocation: 'engineer', iq: 162, evolutionLevel: 2 },
+        world: { year: 2026, day: 4, era: 1 },
+      },
+    }, res);
+    assert.equal(res.statusCode, 200);
+    const json = res.getJson();
+    assert.equal(json.ok, true);
+    assert.equal(json.mode, 'fallback');
+  }
+
+  console.log('api/think.js tests PASSED (18/18 assertions).');
 }
 
 run().catch((err) => {

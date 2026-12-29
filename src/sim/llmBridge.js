@@ -127,11 +127,15 @@ export function createLlmBridge(onUpdate) {
     lastStatus = 'ok';
     lastReason = fromCache ? 'cache' : (data.provider || 'llm');
 
-    if (typeof r.suspicionDelta === 'number' && Number.isFinite(r.suspicionDelta)) {
+    if (typeof r.suspicionDelta === 'number' && Number.isFinite(r.suspicionDelta) && (sim.worldParams?.simulationVeil ?? 90) < 95) {
       const clamped = Math.max(-15, Math.min(20, r.suspicionDelta));
       c.epistemic.simulationSuspicion = Math.max(0, Math.min(99.9, Math.round((c.epistemic.simulationSuspicion + clamped) * 10) / 10));
       evaluateFaction(c);
     }
+
+    const customInq = job.context?.inquiryId
+      ? (sim.inquiries || []).find((q) => q.id === job.context.inquiryId && q.isCustom)
+      : null;
 
     if (typeof r.beliefDelta === 'string' && r.beliefDelta.trim()) {
       c.coreBeliefRaw = r.beliefDelta.trim().slice(0, 220);
@@ -157,11 +161,28 @@ export function createLlmBridge(onUpdate) {
 
     if (typeof r.speech === 'string' && r.speech.trim()) {
       const text = r.speech.trim().slice(0, 380);
+      if (customInq) {
+        if (!Array.isArray(customInq.debates)) customInq.debates = [];
+        customInq.debates.push({
+          citizenId: c.id,
+          name: c.name,
+          givenName: c.givenName,
+          vocation: c.vocation,
+          stance: job.context?.stance || 'synthesis',
+          key: null,
+          params: {},
+          rawText: text,
+          year: sim.world.year,
+          day: sim.world.day,
+        });
+        if (customInq.debates.length > 10) customInq.debates.shift();
+      }
       c.speech = {
         key: null,
         params: {},
         rawText: text,
         kind: job.taskType === 'plaza_debate' ? 'debate' : job.taskType === 'anomaly_analysis' ? 'anomaly' : 'social',
+        custom: Boolean(customInq),
         expiresTick: sim.tick + 20,
       };
       sim.recordSpeech?.(c, c.speech);
@@ -193,6 +214,15 @@ export function createLlmBridge(onUpdate) {
           {},
           `${c.name}: ${text}`
         );
+      }
+    }
+
+    if (customInq) {
+      const summary = (typeof r.treatiseBody === 'string' && r.treatiseBody.trim())
+        || (typeof r.digest?.claim === 'string' && r.digest.claim.trim())
+        || (typeof r.thought === 'string' && r.thought.trim());
+      if (summary) {
+        customInq.solutionSummary = summary.slice(0, 320);
       }
     }
 
@@ -283,6 +313,9 @@ export function createLlmBridge(onUpdate) {
         lang: getLang(),
         taskType: job.taskType,
         era: sim.era,
+        realismVeil: sim.worldParams?.simulationVeil ?? 90,
+        customPrompt: job.context?.customPrompt || undefined,
+        customTitle: job.context?.customTitle || undefined,
         world: {
           year: sim.world.year,
           gdp: Math.round(soc.gdp ?? 100),
@@ -293,7 +326,7 @@ export function createLlmBridge(onUpdate) {
           openInquiries: (sim.inquiries || [])
             .filter((q) => q.status === 'open')
             .slice(0, 3)
-            .map((q) => ({ id: q.catalogId, domain: q.domain })),
+            .map((q) => ({ id: q.isCustom ? q.customTitle : q.catalogId, domain: q.domain })),
         },
         generationalDigests,
         citizen: job.citizenSnapshot,

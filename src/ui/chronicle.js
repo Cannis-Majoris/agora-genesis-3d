@@ -30,29 +30,34 @@ export function createChronicle({ sim, onClose, onToast }) {
     bodyEl,
   ]);
 
+  const tabButtons = {};
+  const tabIds = ['log', 'archive', 'tech', 'lab', 'inquiries'];
+  for (const tab of tabIds) {
+    const btn = el('button', {
+      id: `chronicle-tab-${tab}`,
+      type: 'button',
+      className: 'tab-btn',
+      role: 'tab',
+      'aria-selected': activeTab === tab ? 'true' : 'false',
+      onClick: () => {
+        activeTab = tab;
+        render();
+      },
+    });
+    tabButtons[tab] = btn;
+    tabBar.appendChild(btn);
+  }
+
   function renderTabs() {
-    clear(tabBar);
-    const tabs = ['log', 'archive', 'tech', 'lab', 'inquiries'];
-    for (const tab of tabs) {
+    for (const tab of tabIds) {
+      const btn = tabButtons[tab];
       const label = tab === 'lab'
         ? t('lab.tab')
         : tab === 'inquiries'
           ? t('chronicle.tabs.inquiries')
           : t(`chronicle.tabs.${tab}`);
-      tabBar.appendChild(
-        el('button', {
-          id: `chronicle-tab-${tab}`,
-          type: 'button',
-          className: 'tab-btn',
-          role: 'tab',
-          'aria-selected': activeTab === tab ? 'true' : 'false',
-          text: label,
-          onClick: () => {
-            activeTab = tab;
-            render();
-          },
-        })
-      );
+      btn.setAttribute('aria-selected', activeTab === tab ? 'true' : 'false');
+      if (btn.textContent !== label) btn.textContent = label;
     }
   }
 
@@ -447,6 +452,48 @@ export function createChronicle({ sim, onClose, onToast }) {
   }
 
   function renderInquiriesTab() {
+    // Inline Quick Prompt Composer for instant real-life topic injection
+    const inlineInput = el('input', {
+      id: 'inline-prompt-input',
+      type: 'text',
+      className: 'input-field',
+      maxlength: '360',
+      placeholder: t('promptModal.inlinePlaceholder'),
+      onKeydown: (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          const txt = inlineInput.value.trim();
+          if (!txt) return;
+          const q = sim.injectCustomPrompt({ prompt: txt, channel: 'press_headline' });
+          if (q) {
+            inlineInput.value = '';
+            onToast?.('promptModal.toastAdded', { topic: q.customTitle });
+            render();
+          }
+        }
+      },
+    });
+    const inlineBtn = el('button', {
+      id: 'btn-inline-prompt-submit',
+      type: 'button',
+      className: 'btn btn-sm btn-ok',
+      text: t('promptModal.inlineBtn'),
+      onClick: () => {
+        const txt = inlineInput.value.trim();
+        if (!txt) {
+          inlineInput.focus();
+          return;
+        }
+        const q = sim.injectCustomPrompt({ prompt: txt, channel: 'press_headline' });
+        if (q) {
+          inlineInput.value = '';
+          onToast?.('promptModal.toastAdded', { topic: q.customTitle });
+          render();
+        }
+      },
+    });
+    bodyEl.appendChild(el('div', { className: 'inline-prompt-bar' }, [inlineInput, inlineBtn]));
+
     const domains = ['all', 'philosophical', 'psychological', 'scientific', 'moral'];
     const filterRow = el('div', { className: 'filter-row' }, domains.map((d) =>
       el('button', {
@@ -471,17 +518,18 @@ export function createChronicle({ sim, onClose, onToast }) {
       bodyEl.appendChild(el('div', { className: 'empty-state', text: t('inquiries.noInquiries') }));
     } else {
       for (const q of filteredInq) {
+        const isCustom = Boolean(q.isCustom);
         const isProvisional = q.status === 'provisional';
         const isRefuted = q.status === 'refuted';
         const isSolved = isProvisional || q.status === 'solved';
         const pct = Math.min(100, Math.round(((q.progress || 0) / (q.targetProgress || 130)) * 100));
-        const cardCls = isRefuted
+        const cardCls = (isRefuted
           ? 'inquiry-card refuted'
           : isProvisional
             ? 'inquiry-card provisional'
             : isSolved
               ? 'inquiry-card solved'
-              : 'inquiry-card';
+              : 'inquiry-card') + (isCustom ? ' custom' : '');
         const statusCls = isRefuted ? 'tag warn' : isProvisional ? 'tag accent' : isSolved ? 'tag ok' : 'tag warn';
         const statusText = isRefuted
           ? t('inquiries.statusRefuted')
@@ -491,28 +539,37 @@ export function createChronicle({ sim, onClose, onToast }) {
               ? t('inquiries.statusSolved')
               : t('inquiries.statusOpen');
 
-        const titleText = q.level === 2 && q.emergent
-          ? t('inquiries.level2Title', {
-              tension: t(`inquiries.tensions.${q.emergent.tensionKey}`),
-              value: t(`values.${q.emergent.valueKey}`),
-            })
-          : t(`inquiries.items.${q.catalogId}.title`);
-        const questionText = q.level === 2 && q.emergent
-          ? t('inquiries.level2Question', {
-              tension: t(`inquiries.tensions.${q.emergent.tensionKey}`),
-              value: t(`values.${q.emergent.valueKey}`),
-              institution: t(`buildings.${q.emergent.institutionKey}`),
-            })
-          : t(`inquiries.items.${q.catalogId}.question`);
+        const titleText = isCustom
+          ? q.customTitle
+          : q.level === 2 && q.emergent
+            ? t('inquiries.level2Title', {
+                tension: t(`inquiries.tensions.${q.emergent.tensionKey}`),
+                value: t(`values.${q.emergent.valueKey}`),
+              })
+            : t(`inquiries.items.${q.catalogId}.title`);
+        const questionText = isCustom
+          ? q.customPrompt
+          : q.level === 2 && q.emergent
+            ? t('inquiries.level2Question', {
+                tension: t(`inquiries.tensions.${q.emergent.tensionKey}`),
+                value: t(`values.${q.emergent.valueKey}`),
+                institution: t(`buildings.${q.emergent.institutionKey}`),
+              })
+            : t(`inquiries.items.${q.catalogId}.question`);
+
+        const badges = [el('span', { className: 'tag accent', text: t(`inquiries.domains.${q.domain}`) })];
+        if (isCustom) {
+          badges.push(el('span', { className: 'tag ok', text: t('inquiries.customBadge') }));
+          if (q.channel) badges.push(el('span', { className: 'tag', text: t(`promptModal.channels.${q.channel}`) }));
+        } else if (q.level === 2) {
+          badges.push(el('span', { className: 'tag warn', text: t('inquiries.level2Badge') }));
+        } else {
+          badges.push(el('span', { className: 'tag', text: t('inquiries.dualWorldTag') }));
+        }
 
         const card = el('article', { className: cardCls }, [
           el('div', { className: 'inquiry-head' }, [
-            el('div', { className: 'inquiry-badges' }, [
-              el('span', { className: 'tag accent', text: t(`inquiries.domains.${q.domain}`) }),
-              q.level === 2
-                ? el('span', { className: 'tag warn', text: t('inquiries.level2Badge') })
-                : el('span', { className: 'tag', text: t('inquiries.dualWorldTag') }),
-            ]),
+            el('div', { className: 'inquiry-badges' }, badges),
             el('span', { className: statusCls, text: statusText }),
           ]),
           el('h3', { className: 'inquiry-title', text: titleText }),
@@ -540,13 +597,36 @@ export function createChronicle({ sim, onClose, onToast }) {
           );
         }
 
+        if (isCustom && Array.isArray(q.debates) && q.debates.length > 0) {
+          const thread = el('div', { className: 'debate-thread' }, [
+            el('div', { className: 'kv-key', text: t('inquiries.debatesTitle') }),
+          ]);
+          for (const d of q.debates.slice(-4)) {
+            const lineText = d.rawText || translateRichEntry({ key: d.key, params: d.params });
+            thread.appendChild(
+              el('div', { className: 'debate-line' }, [
+                el('span', { className: 'mono accent-text', style: 'font-weight:700;font-size:9px;', text: `${d.givenName || d.name} · ${t(`inquiries.stances.${d.stance || 'thesis'}`)}` }),
+                el('div', { className: 'muted', style: 'font-size:9.5px;line-height:1.3;', text: lineText }),
+              ])
+            );
+          }
+          card.appendChild(thread);
+        }
+
         if (isSolved || isRefuted) {
-          card.appendChild(
-            el('div', { className: 'inquiry-solution' }, [
-              el('span', { text: t(`inquiries.items.${q.catalogId}.solution`) }),
-              el('span', { className: 'inquiry-impact', text: t(`inquiries.items.${q.catalogId}.impact`) }),
-            ])
-          );
+          if (isCustom) {
+            const solText = q.solutionSummary || (q.solutionKey ? t(q.solutionKey, q.solutionParams || {}) : '');
+            if (solText) {
+              card.appendChild(el('div', { className: 'inquiry-solution' }, [el('span', { text: solText })]));
+            }
+          } else {
+            card.appendChild(
+              el('div', { className: 'inquiry-solution' }, [
+                el('span', { text: t(`inquiries.items.${q.catalogId}.solution`) }),
+                el('span', { className: 'inquiry-impact', text: t(`inquiries.items.${q.catalogId}.impact`) }),
+              ])
+            );
+          }
         }
 
         bodyEl.appendChild(card);
@@ -570,13 +650,16 @@ export function createChronicle({ sim, onClose, onToast }) {
         const authors = Array.isArray(crt.coAuthors) && crt.coAuthors.length > 0
           ? crt.coAuthors.join(', ')
           : (crt.creatorName || '');
+        const crtTitle = crt.isCustom
+          ? `${t('inquiries.customCreationTag')}: ${crt.customTitle}`
+          : t(`inquiries.items.${crt.catalogId}.creationName`);
         crtBlock.appendChild(
           el('div', { className: 'creation-item' }, [
             el('div', { className: 'inquiry-head' }, [
               el('span', { className: 'tag ok', text: t(`inquiries.creationTypes.${crt.creationType}`) }),
               el('span', { className: 'mono muted tabular', style: 'font-size:9px;', text: t('common.yearShort', { year: crt.year, day: crt.day }) }),
             ]),
-            el('div', { className: 'serif', style: 'font-weight:700;font-size:11px;', text: t(`inquiries.items.${crt.catalogId}.creationName`) }),
+            el('div', { className: 'serif', style: 'font-weight:700;font-size:11px;', text: crtTitle }),
             el('div', { className: 'mono muted', style: 'font-size:9px;', text: authors }),
           ])
         );
@@ -602,5 +685,10 @@ export function createChronicle({ sim, onClose, onToast }) {
     if (open) render();
   }
 
-  return { root, render, setOpen };
+  function setTab(tab) {
+    activeTab = tab;
+    render();
+  }
+
+  return { root, render, setOpen, setTab };
 }

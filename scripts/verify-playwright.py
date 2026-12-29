@@ -151,6 +151,12 @@ def main():
             page.wait_for_timeout(120)
             assert page.evaluate("() => window.__AGORA_DEBUG__.getSnapshot().worldParams.cognitiveMultiplier") >= 2.0, "cognitiveMultiplier slider did not update simulation"
             page.screenshot(path="/tmp/agora-params.png")
+            page.click("#params-tab-immersion")
+            page.wait_for_timeout(120)
+            assert page.is_visible("#param-slider-simulationVeil"), "simulationVeil slider missing"
+            assert page.is_visible("#param-slider-collectiveFocus"), "collectiveFocus slider missing"
+            assert page.is_visible("#param-slider-ideaDiffusionRate"), "ideaDiffusionRate slider missing"
+            assert page.is_visible("#param-slider-curiosityDrive"), "curiosityDrive slider missing"
             page.click("#params-tab-scenarios")
             page.wait_for_timeout(120)
             page.click("#btn-shock-market_crash")
@@ -158,8 +164,23 @@ def main():
             page.click("#btn-params-close")
             page.wait_for_timeout(150)
 
+            # Open Real-World Topic Studio modal, enter XSS-probed prompt, screenshot & submit
+            page.click("#btn-open-prompt")
+            page.wait_for_selector("#prompt-modal", timeout=5000)
+            custom_title = "Énergie locale <img src=x onerror='window.__xss=1'>"
+            custom_prompt = "Comment déployer des micro-réseaux solaires propres et abordables dans chaque quartier ?"
+            page.fill("#custom-prompt-title", custom_title)
+            page.fill("#custom-prompt-input", custom_prompt)
+            page.wait_for_timeout(120)
+            page.screenshot(path="/tmp/agora-prompt.png")
+            page.click("#btn-submit-prompt")
+            page.wait_for_timeout(320)
+            assert not page.evaluate("() => Boolean(window.__xss)"), "XSS payload executed in custom prompt!"
+            assert page.evaluate("() => window.__AGORA_DEBUG__.getSnapshot().customInquiriesCount") >= 1, "Custom inquiry not created"
+
             # Open Chronicle & Tech Tree / Lab / Inquiries tabs to verify no errors
-            page.click("#btn-toggle-chronicle")
+            if not page.is_visible("#chronicle-drawer"):
+                page.click("#btn-toggle-chronicle")
             page.click("#chronicle-tab-tech")
             page.wait_for_timeout(150)
             page.click("#chronicle-tab-archive")
@@ -171,8 +192,17 @@ def main():
             page.click("#chronicle-tab-inquiries")
             page.wait_for_timeout(220)
             assert page.locator("#chronicle-drawer .inquiry-card").count() >= 1, "Expected >=1 inquiry card in Inquiries tab"
+            assert page.locator("#chronicle-drawer .inquiry-card.custom").count() >= 1, "Expected custom inquiry card in Inquiries tab"
             inq_text = page.locator("#chronicle-drawer").inner_text()
-            for raw_prefix in ["inquiries.items.", "inquiries.domains.", "inquiries.stances.", "inquiries.creationTypes."]:
+            for raw_prefix in [
+                "inquiries.items.",
+                "inquiries.domains.",
+                "inquiries.stances.",
+                "inquiries.creationTypes.",
+                "promptModal.",
+                "sim.custom",
+                "params.items.simulationVeil",
+            ]:
                 assert raw_prefix not in inq_text, f"Raw i18n key leaked in Inquiries tab: {raw_prefix}"
             tab_overflow = page.evaluate("() => { const tb = document.querySelector('#chronicle-drawer .tab-bar'); return tb ? tb.scrollWidth > tb.clientWidth + 2 : false; }")
             assert not tab_overflow, "Chronicle 5-tab bar overflows horizontally"

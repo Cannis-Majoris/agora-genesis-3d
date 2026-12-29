@@ -64,7 +64,7 @@ import {
   applyMacroShock as runMacroShock,
 } from './society.js';
 import { stepPerturbationTests } from './experiments.js';
-import { proposeInquiry, stepInquiryEngine } from './inquiry.js';
+import { proposeInquiry, stepInquiryEngine, injectCustomPrompt as runInjectCustomPrompt } from './inquiry.js';
 import { createTelemetryState, recordTelemetrySample } from './telemetry.js';
 import { createLlmBridge } from './llmBridge.js';
 
@@ -510,6 +510,12 @@ export class Simulation {
     return { citizen: c, reply: localReply, refused };
   }
 
+  injectCustomPrompt(opts) {
+    const inq = runInjectCustomPrompt(this, opts);
+    if (inq) this.emitChange('inquiry');
+    return inq;
+  }
+
   directTalk(citizenId, rawMessage) {
     const c = this.citizens.find((item) => item.id === citizenId && item.alive);
     const clean = String(rawMessage || '').trim().slice(0, 500);
@@ -524,20 +530,21 @@ export class Simulation {
     });
     if (c.directChatLog.length > 40) c.directChatLog.shift();
 
+    const veilHigh = (this.worldParams?.simulationVeil ?? 90) >= 80;
     addMemory(c, {
       tick: this.tick,
       year: this.world.year,
       day: this.world.day,
       type: 'social',
       importance: 0.78,
-      tags: ['observer', 'chat'],
+      tags: veilHigh ? ['dialogue', 'local'] : ['observer', 'chat'],
       valence: 0.15,
       key: null,
       params: {},
       rawText: clean,
     });
 
-    if (c.epistemic.anomalyCount > 0 || /(observ|simulat|architect|temps|time|mur|wall|code|param)/i.test(clean)) {
+    if (!veilHigh && (c.epistemic.anomalyCount > 0 || /(observ|simulat|architect|temps|time|mur|wall|code|param)/i.test(clean))) {
       recordAnomaly(this, c, 'unattributed_whisper', {
         rawText: clean,
         params: { text: clean.slice(0, 120) },

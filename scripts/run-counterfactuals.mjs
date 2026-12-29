@@ -141,11 +141,11 @@ function run() {
     runScenario('3_climate_techno_solutionism', 'climate_crisis_cog_1.0', 'climate_crisis', { cognitiveMultiplier: 1.0 }),
     runScenario('3_climate_techno_solutionism', 'climate_crisis_cog_2.3', 'climate_crisis', { cognitiveMultiplier: 2.3 }),
 
-    // 4. Architect Signal-to-Noise Curve
-    runScenario('4_architect_snr', 'delta_0.15_noise_10', 'contemporary_2026', { misinfoNoise: 10 }, { shockTick: 400, shockDelta: 0.15 }),
-    runScenario('4_architect_snr', 'delta_0.15_noise_70', 'contemporary_2026', { misinfoNoise: 70 }, { shockTick: 400, shockDelta: 0.15 }),
-    runScenario('4_architect_snr', 'delta_0.45_noise_10', 'contemporary_2026', { misinfoNoise: 10 }, { shockTick: 400, shockDelta: 0.45 }),
-    runScenario('4_architect_snr', 'delta_0.45_noise_70', 'contemporary_2026', { misinfoNoise: 70 }, { shockTick: 400, shockDelta: 0.45 }),
+    // 4. Architect Signal-to-Noise Curve (veil lowered so changepoints are observable)
+    runScenario('4_architect_snr', 'delta_0.15_noise_10', 'contemporary_2026', { misinfoNoise: 10, simulationVeil: 0 }, { shockTick: 400, shockDelta: 0.15 }),
+    runScenario('4_architect_snr', 'delta_0.15_noise_70', 'contemporary_2026', { misinfoNoise: 70, simulationVeil: 0 }, { shockTick: 400, shockDelta: 0.15 }),
+    runScenario('4_architect_snr', 'delta_0.45_noise_10', 'contemporary_2026', { misinfoNoise: 10, simulationVeil: 0 }, { shockTick: 400, shockDelta: 0.45 }),
+    runScenario('4_architect_snr', 'delta_0.45_noise_70', 'contemporary_2026', { misinfoNoise: 70, simulationVeil: 0 }, { shockTick: 400, shockDelta: 0.45 }),
 
     // 5. Existential Reallocation
     runScenario('5_existential_reallocation', 'post_scarcity', 'post_scarcity'),

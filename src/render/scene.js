@@ -69,7 +69,9 @@ export class AgoraScene {
     this.mats = createMaterialLibrary(this.textures);
 
     this.initScene();
+    this.initEnvironmentMap();
     this.buildTerrain();
+    this.buildHorizonLandscape();
     this.buildFootpathOverlay();
     this.buildWorldBoundary();
     this.buildCelestialSky();
@@ -98,18 +100,94 @@ export class AgoraScene {
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.12;
+    this.renderer.toneMappingExposure = 1.15;
     this.updateSize();
+  }
+
+  initEnvironmentMap() {
+    try {
+      const pmrem = new THREE.PMREMGenerator(this.renderer);
+      const envScene = new THREE.Scene();
+      envScene.background = new THREE.Color(0x28231d);
+      const warmPanel = new THREE.Mesh(
+        new THREE.PlaneGeometry(24, 10),
+        new THREE.MeshBasicMaterial({ color: 0xffe8c2, side: THREE.DoubleSide })
+      );
+      warmPanel.position.set(16, 14, 12);
+      warmPanel.lookAt(0, 0, 0);
+      envScene.add(warmPanel);
+      const fillPanel = new THREE.Mesh(
+        new THREE.PlaneGeometry(22, 12),
+        new THREE.MeshBasicMaterial({ color: 0xcabaa0, side: THREE.DoubleSide })
+      );
+      fillPanel.position.set(-18, 10, -14);
+      fillPanel.lookAt(0, 0, 0);
+      envScene.add(fillPanel);
+      const groundBounce = new THREE.Mesh(
+        new THREE.PlaneGeometry(40, 40),
+        new THREE.MeshBasicMaterial({ color: 0x5c5344, side: THREE.DoubleSide })
+      );
+      groundBounce.rotation.x = -Math.PI / 2;
+      groundBounce.position.y = -6;
+      envScene.add(groundBounce);
+
+      this.envRT = pmrem.fromScene(envScene, 0.04);
+      const envTex = this.envRT.texture;
+      for (const mat of [
+        this.mats.brass,
+        this.mats.bronze,
+        this.mats.glassWarm,
+        this.mats.solarPanel,
+        this.mats.monolith,
+        this.mats.monolithTrim,
+      ]) {
+        if (mat) {
+          mat.envMap = envTex;
+          mat.needsUpdate = true;
+        }
+      }
+      pmrem.dispose();
+    } catch {
+      // Safe no-op fallback if PMREM unsupported
+    }
+  }
+
+  buildHorizonLandscape() {
+    const segs = 48;
+    const innerR = 54;
+    const outerR = 98;
+    const geo = new THREE.RingGeometry(innerR, outerR, segs, 3);
+    geo.rotateX(-Math.PI / 2);
+    const pos = geo.attributes.position;
+    for (let i = 0; i < pos.count; i += 1) {
+      const x = pos.getX(i);
+      const z = pos.getZ(i);
+      const r = Math.hypot(x, z);
+      const angle = Math.atan2(z, x);
+      const t = Math.max(0, Math.min(1, (r - innerR) / (outerR - innerR)));
+      const ridge = (Math.sin(angle * 5) * 2.4 + Math.cos(angle * 9 + 1.1) * 1.6 + Math.sin(angle * 13) * 0.9 + 4.2) * Math.sin(t * Math.PI);
+      pos.setY(i, -3.5 + ridge);
+    }
+    geo.computeVertexNormals();
+    this.horizonMat = new THREE.MeshStandardMaterial({
+      color: WORLD_PALETTE.horizonStone,
+      roughness: 0.96,
+      metalness: 0.02,
+      flatShading: true,
+    });
+    const mesh = new THREE.Mesh(geo, this.horizonMat);
+    mesh.receiveShadow = false;
+    this.scene.add(mesh);
   }
 
   initScene() {
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(WORLD_PALETTE.bgDark);
-    this.scene.fog = new THREE.FogExp2(WORLD_PALETTE.bgDark, 0.008);
+    this.scene.fog = new THREE.FogExp2(WORLD_PALETTE.bgDark, 0.0072);
 
     const rect = this.canvas.getBoundingClientRect();
     const aspect = rect.width > 0 && rect.height > 0 ? rect.width / rect.height : 16 / 9;
-    this.camera = new THREE.PerspectiveCamera(40, aspect, 0.5, 260);
+    this.camera = new THREE.PerspectiveCamera(38, aspect, 0.5, 280);
 
     this.controls = new OrbitControls(this.camera, this.canvas);
     this.controls.enableDamping = true;
@@ -248,11 +326,13 @@ export class AgoraScene {
     this.waterMat = new THREE.MeshStandardMaterial({
       color: WORLD_PALETTE.water,
       bumpMap: this.textures.waterBump,
-      bumpScale: 0.055,
-      roughness: 0.22,
-      metalness: 0.14,
+      bumpScale: 0.045,
+      roughness: 0.28,
+      metalness: 0.22,
+      envMap: this.envRT ? this.envRT.texture : null,
+      envMapIntensity: 0.95,
       transparent: true,
-      opacity: 0.9,
+      opacity: 0.92,
     });
     this.waterMesh = new THREE.Mesh(waterGeo, this.waterMat);
     this.waterMesh.position.y = WATER_LEVEL;
@@ -814,6 +894,12 @@ export class AgoraScene {
     }
     this.scene.background.copy(this.tempColor);
     this.scene.fog.color.copy(this.tempColor);
+    if (this.horizonMat) {
+      this.horizonMat.color.setHex(this.theme === 'paper' ? WORLD_PALETTE.horizonPaper : WORLD_PALETTE.horizonStone);
+    }
+    if (this.mats?.windowWarm) {
+      this.mats.windowWarm.emissiveIntensity = 0.38 + (1 - daylight) * 0.95;
+    }
 
     // 3. Seasonal foliage & subtle winter frost tint
     const season = sim.world.season || 'spring';
@@ -1359,6 +1445,7 @@ export class AgoraScene {
       el.style.left = `${sx}px`;
       el.style.top = `${sy}px`;
       el.dataset.kind = c.speech.kind || 'social';
+      el.dataset.custom = c.speech.custom ? 'true' : 'false';
       const bodyTxt = c.speech.rawText || translateRichEntry(c.speech);
       const speaker = c.givenName || '';
       const txt = speaker && !bodyTxt.startsWith(speaker) ? `${speaker}: ${bodyTxt}` : bodyTxt;
@@ -1606,6 +1693,7 @@ export class AgoraScene {
     document.removeEventListener('visibilitychange', this.onVisibility);
     if (this.resizeObserver) this.resizeObserver.disconnect();
     this.controls.dispose();
+    if (this.envRT) this.envRT.dispose();
     this.renderer.dispose();
   }
 }

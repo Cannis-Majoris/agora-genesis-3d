@@ -31,6 +31,7 @@ export function openParamsModal({ host, sim, onToast, onClose }) {
       [t('lab.polarization'), `${Math.round(soc.polarization ?? 34)}%`],
       [t('lab.iq'), String(Math.round(soc.meanIq ?? 142))],
       [t('lab.unrest'), `${Math.round(soc.unrest ?? 12)}%`],
+      [t('params.items.simulationVeil.name').slice(0, 8), `${Math.round(sim.worldParams?.simulationVeil ?? 90)}%`],
     ];
     for (const [label, val] of items) {
       kpiStrip.appendChild(

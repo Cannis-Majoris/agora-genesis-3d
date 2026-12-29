@@ -111,7 +111,9 @@ export function translateRichEntry(entry) {
   if (params.lawKey) params.law = t(`laws.${params.lawKey}`);
   if (params.shockKey) params.shock = t(`params.shocks.${params.shockKey}.name`);
   if (params.experimentKey) params.experiment = t(`experiments.${params.experimentKey}.name`);
-  if (params.inquiryKey) params.inquiry = t(`inquiries.items.${params.inquiryKey}.title`);
+  if (params.topic) params.inquiry = params.topic;
+  else if (params.inquiryKey === 'custom_prompt') params.inquiry = t('inquiries.customBadge');
+  else if (params.inquiryKey) params.inquiry = t(`inquiries.items.${params.inquiryKey}.title`);
   if (params.domainKey) params.domain = t(`inquiries.domains.${params.domainKey}`);
   if (params.kindKey) params.kind = t(`petitions.kinds.${params.kindKey}.title`);
   if (params.protocolKey) params.protocol = t(`petitions.protocols.${params.protocolKey}`);

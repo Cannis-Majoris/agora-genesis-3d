@@ -11,6 +11,7 @@ export function createTopRail({
   onToggleChronicle,
   onToggleInspector,
   onOpenParams,
+  onOpenPrompt,
   onOpenLlm,
   onOpenSave,
 }) {
@@ -39,6 +40,14 @@ export function createTopRail({
     className: 'btn btn-sm',
     onClick: onToggleInspector,
   }, [svgIcon('inspector'), inspectorText]);
+
+  const promptText = el('span');
+  const promptBtn = el('button', {
+    id: 'btn-open-prompt',
+    type: 'button',
+    className: 'btn btn-sm btn-ok',
+    onClick: onOpenPrompt,
+  }, [promptText]);
 
   const paramsText = el('span');
   const paramsBtn = el('button', {
@@ -121,6 +130,7 @@ export function createTopRail({
     ]),
     el('div', { className: 'rail-section' }, [
       el('div', { className: 'seg-group', role: 'group' }, [pauseBtn, ...speedBtns]),
+      promptBtn,
       paramsBtn,
       audioBtn,
       langBtn,
@@ -149,6 +159,8 @@ export function createTopRail({
     chronicleBtn.setAttribute('aria-pressed', uiState.leftOpen ? 'true' : 'false');
     inspectorText.textContent = t('rail.inspectorBtn');
     inspectorBtn.setAttribute('aria-pressed', uiState.rightOpen ? 'true' : 'false');
+    promptText.textContent = t('rail.promptBtn');
+    promptBtn.setAttribute('aria-label', t('rail.promptAria'));
     paramsText.textContent = t('rail.paramsBtn');
     paramsBtn.setAttribute('aria-label', t('rail.paramsAria'));
 

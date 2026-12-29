@@ -99,7 +99,8 @@ function run() {
   const calibratedEvolution = meanEvolution;
   const calibratedIq = sim.society.meanIq;
 
-  // Test Hidden Architect Parameters measurably shift society & trigger hiddenShocks
+  // Test Hidden Architect Parameters measurably shift society & trigger hiddenShocks (veil lowered)
+  sim.worldParams.simulationVeil = 0;
   const warmingBefore = sim.society.warmingAnomaly;
   const shocksBefore = sim.hiddenShocks.length;
   sim.setWorldParam('algoPolarization', 95);
@@ -283,7 +284,38 @@ function run() {
     assert.ok(Array.isArray(simLegacy.inquiries), `v${legacyVer} backfill failed for inquiries`);
   }
 
-  console.log('Simulation soak test PASSED (1260 ticks, v4 save + v1/v2/v3 compat, feedback loops, epistemic agency).');
+  // Verify Real-Life Immersion (100% Reality Veil) & Naturalized Custom Prompt Debate
+  const veilSim = new Simulation(20261229);
+  veilSim.applyPreset('real_life_think_tank');
+  assert.equal(veilSim.worldParams.simulationVeil, 100, 'Expected real_life_think_tank preset to set simulationVeil=100');
+  const veilCitizen = veilSim.citizens.find((c) => c.alive);
+  const anomRes = recordAnomaly(veilSim, veilCitizen, 'world_boundary', { x: 41, z: 0 });
+  assert.equal(anomRes, false, 'Expected recordAnomaly to return false when simulationVeil=100');
+  const auditRes = runChangepointAudit(veilSim, veilCitizen);
+  assert.equal(auditRes, null, 'Expected runChangepointAudit to return null when simulationVeil=100');
+  const suspBeforePrompt = veilSim.citizens
+    .filter((c) => c.alive)
+    .reduce((acc, c) => acc + (c.epistemic?.simulationSuspicion || 0), 0);
+  const customInq = veilSim.injectCustomPrompt({
+    prompt: 'Comment déployer des micro-réseaux solaires locaux pour garantir une énergie propre et abordable ?',
+    title: 'Micro-réseaux solaires locaux',
+    domain: 'auto',
+    channel: 'press_headline',
+  });
+  assert.ok(customInq && customInq.isCustom === true, 'Expected injectCustomPrompt to create a custom inquiry');
+  const suspAfterPrompt = veilSim.citizens
+    .filter((c) => c.alive)
+    .reduce((acc, c) => acc + (c.epistemic?.simulationSuspicion || 0), 0);
+  assert.ok(suspAfterPrompt <= suspBeforePrompt, `Custom prompt must not raise suspicion (${suspBeforePrompt} -> ${suspAfterPrompt})`);
+  const initProgress = customInq.progress;
+  for (let i = 0; i < 120; i += 1) veilSim.step();
+  assert.ok((customInq.debates || []).length >= 1, 'Expected citizens to record debate entries on custom prompt');
+  assert.ok(customInq.progress > initProgress || customInq.status === 'provisional', 'Expected custom prompt progress to advance under citizen work');
+  for (const c of veilSim.citizens.filter((x) => x.alive)) {
+    assert.ok(Number.isFinite(c.x) && Number.isFinite(c.z) && Number.isFinite(c.epistemic.simulationSuspicion), 'NaN in veilSim citizen');
+  }
+
+  console.log('Simulation soak test PASSED (1260 ticks, v4 save + v1/v2/v3 compat, feedback loops, epistemic agency, real-life veil & custom prompt).');
   console.log(JSON.stringify({
     year: sim.world.year,
     living: sim.getLivingCount(),
