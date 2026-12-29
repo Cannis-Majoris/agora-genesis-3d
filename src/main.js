@@ -7,8 +7,12 @@ import { createTopRail } from './ui/topRail.js';
 import { createInspector } from './ui/inspector.js';
 import { createChronicle } from './ui/chronicle.js';
 import { createGodTools } from './ui/godTools.js';
+import { createSpeechFeed } from './ui/speechFeed.js';
+import { createPetitionBanner } from './ui/petitionBanner.js';
+import { maybeEmitPetition } from './sim/society.js';
 import { openLlmModal } from './ui/llmModal.js';
 import { openSaveModal } from './ui/saveModal.js';
+import { openParamsModal } from './ui/paramsModal.js';
 import { el } from './ui/dom.js';
 
 initLang();
@@ -65,6 +69,7 @@ const scene = new AgoraScene({
     rightOpen = true;
     inspector.setSelectedEntity(entity);
     inspector.setOpen(true);
+    speechFeed.setShiftedRight(true);
     refreshHud(false);
   },
 });
@@ -91,11 +96,13 @@ const inspector = createInspector({
     inspector.setSelectedEntity(entity);
     rightOpen = true;
     inspector.setOpen(true);
+    speechFeed.setShiftedRight(true);
     refreshHud(false);
   },
   onClose: () => {
     rightOpen = false;
     inspector.setOpen(false);
+    speechFeed.setShiftedRight(false);
     refreshHud(false);
   },
   onToast: showToast,
@@ -110,6 +117,38 @@ const godTools = createGodTools({
     refreshHud(false);
   },
   onToast: showToast,
+});
+
+const speechFeed = createSpeechFeed({
+  sim,
+  getVoiceEnabled: () => soundscape.isVoiceEnabled(),
+  onToggleVoice: () => {
+    const next = !soundscape.isVoiceEnabled();
+    soundscape.setVoiceEnabled(next);
+    showToast(next ? 'speechFeed.voiceEnabledToast' : 'speechFeed.voiceDisabledToast');
+  },
+  onSpeakItem: (citId, text, lang) => {
+    soundscape.speakUtterance(citId, text, lang, false);
+  },
+  onSelectCitizen: (id) => {
+    const entity = { kind: 'citizen', id };
+    selectedEntity = entity;
+    scene.setSelectedEntity(entity);
+    inspector.setSelectedEntity(entity);
+    rightOpen = true;
+    inspector.setOpen(true);
+    speechFeed.setShiftedRight(true);
+    refreshHud(false);
+  },
+});
+
+const petitionBanner = createPetitionBanner({
+  sim,
+  onRespond: (petId, decision) => {
+    sim.respondToPetition(petId, decision);
+    showToast(decision === 'accept' ? 'petitions.acceptedToast' : 'petitions.ignoredToast');
+    refreshHud(false);
+  },
 });
 
 const topRail = createTopRail({
@@ -128,6 +167,7 @@ const topRail = createTopRail({
     if (window.innerWidth <= 768 && leftOpen) {
       rightOpen = false;
       inspector.setOpen(false);
+      speechFeed.setShiftedRight(false);
     }
     chronicle.setOpen(leftOpen);
     godTools.setShifted(leftOpen);
@@ -141,7 +181,16 @@ const topRail = createTopRail({
       godTools.setShifted(false);
     }
     inspector.setOpen(rightOpen);
+    speechFeed.setShiftedRight(rightOpen);
     refreshHud(false);
+  },
+  onOpenParams: () => {
+    openParamsModal({
+      host: modalRoot,
+      sim,
+      onToast: showToast,
+      onClose: () => refreshHud(false),
+    });
   },
   onOpenLlm: () => {
     openLlmModal({
@@ -168,16 +217,20 @@ const topRail = createTopRail({
 });
 
 hudRoot.appendChild(topRail.root);
+hudRoot.appendChild(petitionBanner.root);
 hudRoot.appendChild(chronicle.root);
 hudRoot.appendChild(inspector.root);
 hudRoot.appendChild(godTools.root);
+hudRoot.appendChild(speechFeed.root);
 
 function refreshHud(forceInspector = false) {
   viewportRoot.setAttribute('aria-label', t('meta.viewportAria'));
   canvasHint.textContent = t('hint.controls');
   canvasHint.classList.toggle('hidden', leftOpen || rightOpen);
   topRail.update({ leftOpen, rightOpen });
+  petitionBanner.render();
   godTools.render();
+  speechFeed.render();
   if (leftOpen) chronicle.render();
   if (rightOpen) inspector.render(forceInspector);
 }
@@ -187,6 +240,8 @@ scene.onSimStepped = () => {
   soundscape.update(sim.world);
   if (uiThrottle % 4 === 0) {
     topRail.update({ leftOpen, rightOpen });
+    petitionBanner.render();
+    speechFeed.render();
   }
   if (uiThrottle % 10 === 0) {
     if (leftOpen) chronicle.render();
@@ -196,7 +251,14 @@ scene.onSimStepped = () => {
 
 sim.onChange((reason) => {
   if (reason === 'chat' || reason === 'llm') {
+    if (reason === 'chat' && soundscape.isVoiceEnabled()) {
+      const latest = sim.liveSpeechLog?.[0];
+      if (latest?.rawText) {
+        soundscape.speakUtterance(latest.citizenId, latest.rawText, getLang(), true);
+      }
+    }
     if (rightOpen) inspector.render(false);
+    speechFeed.render();
     topRail.update({ leftOpen, rightOpen });
   } else {
     refreshHud(reason === 'reset' || reason === 'load');
@@ -225,6 +287,13 @@ document.addEventListener('keydown', (e) => {
     sim.setSpeed(5);
   } else if (e.key === '4') {
     sim.setSpeed(10);
+  } else if (e.key === 'p' || e.key === 'P') {
+    openParamsModal({
+      host: modalRoot,
+      sim,
+      onToast: showToast,
+      onClose: () => refreshHud(false),
+    });
   } else if (e.key === 'l' || e.key === 'L') {
     const order = ['world', 'social', 'epistemic', 'ecology'];
     const next = order[(order.indexOf(scene.lensMode) + 1) % order.length];
@@ -272,6 +341,34 @@ window.__AGORA_DEBUG__ = {
     experimentCount: sim.experiments?.length || 0,
     wildlifeCount: (sim.world.wildlife?.birds?.length || 0) + (sim.world.wildlife?.deer?.length || 0),
     telemetrySamples: sim.telemetry?.history?.length || 0,
+    gdp: sim.society?.gdp ?? 100,
+    gini: sim.society?.gini ?? 0.34,
+    inflation: sim.society?.inflation ?? 2.8,
+    publicDebt: sim.society?.publicDebt ?? 0,
+    computeLoad: sim.society?.computeLoad ?? 24,
+    dependencyRatio: sim.society?.dependencyRatio ?? 0.25,
+    externalDemand: sim.society?.externalDemand ?? 100,
+    falsePositiveAlarms: sim.society?.falsePositiveAlarms ?? 0,
+    boycottActive: Boolean(sim.society?.boycottActive),
+    openPetitionCount: (sim.society?.petitions || []).filter((p) => p.status === 'open').length,
+    liveSpeechCount: (sim.liveSpeechLog || []).length,
+    co2Ppm: sim.society?.co2Ppm ?? 425,
+    polarization: sim.society?.polarization ?? 34,
+    meanIq: sim.society?.meanIq ?? 142,
+    unrest: sim.society?.unrest ?? 12,
+    lawCount: Object.values(sim.society?.laws || {}).filter(Boolean).length,
+    startupCount: sim.society?.startups?.length || 0,
+    inquiriesTotal: (sim.inquiries || []).length,
+    inquiriesSolved: (sim.inquiries || []).filter((q) => q.status === 'provisional' || q.status === 'solved').length,
+    refutationsCount: (sim.inquiries || []).filter((q) => q.status === 'refuted').length,
+    creationsCount: (sim.creations || []).length,
+    meanEvolution: (() => {
+      const liv = sim.citizens.filter((c) => c.alive);
+      if (liv.length === 0) return 1;
+      return Math.round((liv.reduce((acc, c) => acc + (c.evolutionLevel || 1), 0) / liv.length) * 100) / 100;
+    })(),
+    nocturnalActiveCount: sim.citizens.filter((c) => c.alive && c.chronotype === 'nocturnal' && c.currentAction !== 'rest' && c.currentAction !== 'idle').length,
+    worldParams: { ...(sim.worldParams || {}) },
     tick: sim.tick,
     simTime: sim.simTime,
     paused: sim.paused,
@@ -289,9 +386,17 @@ window.__AGORA_DEBUG__ = {
       x: Math.round(c.x * 100) / 100,
       z: Math.round(c.z * 100) / 100,
       action: c.currentAction,
+      iq: c.iq,
+      ideology: c.ideology,
       suspicion: c.epistemic.simulationSuspicion,
       anomalies: c.epistemic.anomalyCount,
     })),
   }),
   getCitizenScreenPos: (index = 0) => scene.getCitizenScreenPos(index),
+  triggerTestPetition: () => {
+    const existing = (sim.society?.petitions || []).find((pt) => pt.status === 'open');
+    const p = existing || maybeEmitPetition(sim, true);
+    refreshHud(false);
+    return p;
+  },
 };

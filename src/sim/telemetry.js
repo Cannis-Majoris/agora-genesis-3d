@@ -38,7 +38,7 @@ export function recordTelemetrySample(sim) {
   if (!sim.telemetry) sim.telemetry = createTelemetryState();
   const living = sim.citizens.filter((c) => c.alive);
   const pop = living.length;
-  const factions = { none: 0, traditionalist: 0, empiricist: 0, simulationist: 0 };
+  const factions = { none: 0, traditionalist: 0, empiricist: 0, simulationist: 0, conspiracist: 0 };
   let sumSusp = 0;
   let maxSusp = 0;
   let awakened = 0;
@@ -65,6 +65,16 @@ export function recordTelemetrySample(sim) {
     citationsTotal += tr.citedByCount || 0;
   }
 
+  let evoSum = 0;
+  for (const c of living) {
+    evoSum += c.evolutionLevel || 1;
+  }
+  const inquiriesSolved = (sim.inquiries || []).filter((q) => q.status === 'provisional' || q.status === 'solved').length;
+  const refutationsCount = (sim.inquiries || []).filter((q) => q.status === 'refuted').length;
+  const creationsCount = (sim.creations || []).length;
+  const meanEvolution = pop > 0 ? Math.round((evoSum / pop) * 100) / 100 : 1;
+
+  const soc = sim.society || {};
   const foodPerCap = pop > 0 ? (sim.world.stockpile.food || 0) / pop : 0;
   const sample = {
     tick: sim.tick,
@@ -72,6 +82,22 @@ export function recordTelemetrySample(sim) {
     day: sim.world.day,
     season: sim.world.season || 'spring',
     population: pop,
+    gdp: soc.gdp ?? 100,
+    gini: soc.gini ?? 0.34,
+    inflation: soc.inflation ?? 2.8,
+    unemployment: soc.unemployment ?? 6.2,
+    publicDebt: soc.publicDebt ?? 0,
+    computeLoad: soc.computeLoad ?? 24,
+    dependencyRatio: soc.dependencyRatio ?? 0.25,
+    co2Ppm: soc.co2Ppm ?? 425,
+    polarization: soc.polarization ?? 34,
+    unrest: soc.unrest ?? 12,
+    meanIq: soc.meanIq ?? 142,
+    meanEvolution,
+    inquiriesSolved,
+    refutationsCount,
+    falsePositiveAlarms: soc.falsePositiveAlarms ?? 0,
+    creationsCount,
     meanSuspicion: pop > 0 ? Math.round((sumSusp / pop) * 10) / 10 : 0,
     maxSuspicion: Math.round(maxSusp * 10) / 10,
     awakenedPct: pop > 0 ? Math.round((awakened / pop) * 100) : 0,
@@ -102,20 +128,29 @@ function csvCell(val) {
 
 export function exportTelemetryCsv(sim) {
   const headers = [
-    'tick', 'year', 'day', 'season', 'population', 'meanSuspicion', 'maxSuspicion',
-    'awakenedPct', 'none', 'traditionalist', 'empiricist', 'simulationist',
-    'culturalEntropy', 'socialCohesion', 'knowledgeIndex', 'citationsTotal',
-    'foodSecurity', 'temperature', 'biomassPct',
+    'tick', 'year', 'day', 'season', 'population', 'gdp', 'gini', 'inflation',
+    'unemployment', 'publicDebt', 'computeLoad', 'dependencyRatio', 'co2Ppm',
+    'polarization', 'unrest', 'meanIq', 'meanEvolution',
+    'inquiriesSolved', 'refutationsCount', 'falsePositiveAlarms', 'creationsCount',
+    'meanSuspicion', 'maxSuspicion', 'awakenedPct', 'none', 'traditionalist',
+    'empiricist', 'simulationist', 'conspiracist', 'culturalEntropy', 'socialCohesion',
+    'knowledgeIndex', 'citationsTotal', 'foodSecurity', 'temperature', 'biomassPct',
   ];
   const rows = [headers.join(',')];
   const history = sim.telemetry?.history || [];
   for (const s of history) {
     rows.push([
-      s.tick, s.year, s.day, s.season, s.population, s.meanSuspicion, s.maxSuspicion,
-      s.awakenedPct, s.factions?.none ?? 0, s.factions?.traditionalist ?? 0,
-      s.factions?.empiricist ?? 0, s.factions?.simulationist ?? 0,
-      s.culturalEntropy, s.socialCohesion, s.knowledgeIndex, s.citationsTotal,
-      s.foodSecurity, s.temperature, s.biomassPct,
+      s.tick, s.year, s.day, s.season, s.population, s.gdp ?? 100, s.gini ?? 0.34,
+      s.inflation ?? 2.8, s.unemployment ?? 6.2, s.publicDebt ?? 0, s.computeLoad ?? 24,
+      s.dependencyRatio ?? 0.25, s.co2Ppm ?? 425,
+      s.polarization ?? 34, s.unrest ?? 12, s.meanIq ?? 142,
+      s.meanEvolution ?? 1, s.inquiriesSolved ?? 0, s.refutationsCount ?? 0,
+      s.falsePositiveAlarms ?? 0, s.creationsCount ?? 0,
+      s.meanSuspicion, s.maxSuspicion, s.awakenedPct, s.factions?.none ?? 0,
+      s.factions?.traditionalist ?? 0, s.factions?.empiricist ?? 0,
+      s.factions?.simulationist ?? 0, s.factions?.conspiracist ?? 0,
+      s.culturalEntropy, s.socialCohesion,
+      s.knowledgeIndex, s.citationsTotal, s.foodSecurity, s.temperature, s.biomassPct,
     ].map(csvCell).join(','));
   }
   return rows.join('\n');

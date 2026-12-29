@@ -105,6 +105,60 @@ export function createMaterialLibrary(textures) {
       roughness: 0.25,
       metalness: 0.88,
     }),
+    concreteLight: new THREE.MeshStandardMaterial({
+      color: WORLD_PALETTE.concreteLight,
+      map: textures.plaster,
+      roughness: 0.82,
+      metalness: 0.04,
+    }),
+    concreteMid: new THREE.MeshStandardMaterial({
+      color: WORLD_PALETTE.concreteMid,
+      map: textures.stone,
+      roughness: 0.86,
+      metalness: 0.06,
+    }),
+    concreteDark: new THREE.MeshStandardMaterial({
+      color: WORLD_PALETTE.concreteDark,
+      roughness: 0.8,
+      metalness: 0.14,
+    }),
+    asphalt: new THREE.MeshStandardMaterial({
+      color: WORLD_PALETTE.asphalt,
+      roughness: 0.94,
+      metalness: 0.04,
+    }),
+    bronze: new THREE.MeshStandardMaterial({
+      color: WORLD_PALETTE.bronze,
+      roughness: 0.34,
+      metalness: 0.78,
+    }),
+    glassWarm: new THREE.MeshStandardMaterial({
+      color: WORLD_PALETTE.glassWarm,
+      roughness: 0.22,
+      metalness: 0.52,
+    }),
+    solarPanel: new THREE.MeshStandardMaterial({
+      color: WORLD_PALETTE.solarPanel,
+      roughness: 0.28,
+      metalness: 0.58,
+    }),
+    climateGreen: new THREE.MeshStandardMaterial({
+      color: WORLD_PALETTE.climateGreen,
+      roughness: 0.88,
+      metalness: 0.02,
+    }),
+    crimson: new THREE.MeshStandardMaterial({
+      color: WORLD_PALETTE.foodBerry,
+      roughness: 0.55,
+      metalness: 0.08,
+    }),
+    fusionCore: new THREE.MeshStandardMaterial({
+      color: WORLD_PALETTE.fusionCore,
+      emissive: WORLD_PALETTE.fire,
+      emissiveIntensity: 0.95,
+      roughness: 0.25,
+      metalness: 0.35,
+    }),
   };
 }
 
@@ -461,6 +515,303 @@ export function buildCompleteBuilding(parent, b, mats, rotatingParts) {
     parent.add(beacon);
     rotatingParts.push({ obj: outerRing, speed: 0.65, axis: 'y' });
     rotatingParts.push({ obj: innerRing, speed: -0.9, axis: 'x' });
+  } else if (b.type === 'apartment') {
+    const podium = new THREE.Mesh(new THREE.BoxGeometry(3.3, 0.3, 2.7), mats.concreteDark);
+    podium.position.y = 0.16;
+    parent.add(podium);
+    const tower = new THREE.Mesh(new THREE.BoxGeometry(2.85, 3.85, 2.25), mats.concreteLight);
+    tower.position.y = 2.22;
+    parent.add(tower);
+    for (let f = 0; f < 4; f += 1) {
+      const fy = 0.95 + f * 0.85;
+      const band = new THREE.Mesh(new THREE.BoxGeometry(2.96, 0.1, 2.36), mats.concreteDark);
+      band.position.y = fy - 0.25;
+      parent.add(band);
+      const winF = new THREE.Mesh(new THREE.BoxGeometry(2.55, 0.32, 0.08), f % 2 === 0 ? mats.windowWarm : mats.glassWarm);
+      winF.position.set(0, fy, 1.14);
+      parent.add(winF);
+      const winB = winF.clone();
+      winB.position.z = -1.14;
+      parent.add(winB);
+      const winS = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.32, 1.85), f === 1 ? mats.windowWarm : mats.glassWarm);
+      winS.position.set(1.44, fy, 0);
+      parent.add(winS);
+    }
+    const penthouse = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.55, 1.35), mats.concreteMid);
+    penthouse.position.set(-0.2, 4.42, -0.15);
+    parent.add(penthouse);
+    const terrace = new THREE.Mesh(new THREE.BoxGeometry(2.92, 0.12, 2.32), mats.bronze);
+    terrace.position.y = 4.18;
+    parent.add(terrace);
+    const green = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.16, 1.05), mats.climateGreen);
+    green.position.set(0.75, 4.3, 0.3);
+    parent.add(green);
+  } else if (b.type === 'parliament') {
+    const step1 = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.26, 4.2), mats.concreteDark);
+    step1.position.y = 0.14;
+    parent.add(step1);
+    const step2 = new THREE.Mesh(new THREE.BoxGeometry(4.7, 0.22, 3.7), mats.stone);
+    step2.position.y = 0.36;
+    parent.add(step2);
+    const wing = new THREE.Mesh(new THREE.BoxGeometry(4.2, 1.9, 2.8), mats.concreteLight);
+    wing.position.set(0, 1.4, -0.2);
+    parent.add(wing);
+    for (let i = 0; i < 8; i += 1) {
+      const cx = -1.75 + i * 0.5;
+      const col = new THREE.Mesh(new THREE.CylinderGeometry(0.095, 0.115, 1.85, 12), mats.stone);
+      col.position.set(cx, 1.38, 1.38);
+      parent.add(col);
+    }
+    const frieze = new THREE.Mesh(new THREE.BoxGeometry(4.35, 0.22, 3.1), mats.bronze);
+    frieze.position.set(0, 2.42, 0.05);
+    parent.add(frieze);
+    const drum = new THREE.Mesh(new THREE.CylinderGeometry(1.18, 1.28, 0.85, 24), mats.stone);
+    drum.position.set(0, 2.95, -0.15);
+    parent.add(drum);
+    const dome = new THREE.Mesh(
+      new THREE.SphereGeometry(1.14, 24, 14, 0, Math.PI * 2, 0, Math.PI * 0.5),
+      mats.bronze
+    );
+    dome.position.set(0, 3.35, -0.15);
+    parent.add(dome);
+    const oculus = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.3, 0.42, 12), mats.windowWarm);
+    oculus.position.set(0, 4.52, -0.15);
+    parent.add(oculus);
+    const portal = new THREE.Mesh(new THREE.BoxGeometry(0.85, 1.15, 0.1), mats.windowWarm);
+    portal.position.set(0, 1.02, 1.22);
+    parent.add(portal);
+  } else if (b.type === 'university') {
+    const base = new THREE.Mesh(new THREE.BoxGeometry(4.6, 0.24, 3.6), mats.concreteDark);
+    base.position.y = 0.13;
+    parent.add(base);
+    const hallL = new THREE.Mesh(new THREE.BoxGeometry(1.55, 2.55, 2.65), mats.concreteLight);
+    hallL.position.set(-1.35, 1.5, -0.1);
+    parent.add(hallL);
+    const hallR = new THREE.Mesh(new THREE.BoxGeometry(1.55, 2.15, 2.65), mats.concreteLight);
+    hallR.position.set(1.35, 1.3, -0.1);
+    parent.add(hallR);
+    const bridge = new THREE.Mesh(new THREE.BoxGeometry(1.55, 0.95, 1.45), mats.glassWarm);
+    bridge.position.set(0, 1.85, -0.1);
+    parent.add(bridge);
+    const bandL = new THREE.Mesh(new THREE.BoxGeometry(1.62, 0.16, 2.72), mats.bronze);
+    bandL.position.set(-1.35, 2.8, -0.1);
+    parent.add(bandL);
+    const bandR = new THREE.Mesh(new THREE.BoxGeometry(1.62, 0.16, 2.72), mats.bronze);
+    bandR.position.set(1.35, 2.4, -0.1);
+    parent.add(bandR);
+    for (const sx of [-1.35, 1.35]) {
+      const win = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.72, 0.08), mats.windowWarm);
+      win.position.set(sx, 1.42, 1.24);
+      parent.add(win);
+    }
+    const courtyard = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.12, 1.8), mats.climateGreen);
+    courtyard.position.set(0, 0.3, 0.45);
+    parent.add(courtyard);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.04, 8, 24), mats.brass);
+    ring.position.set(0, 2.85, -0.1);
+    parent.add(ring);
+    rotatingParts.push({ obj: ring, speed: 0.42, axis: 'y' });
+  } else if (b.type === 'hospital') {
+    const base = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.24, 3.4), mats.concreteDark);
+    base.position.y = 0.13;
+    parent.add(base);
+    const body = new THREE.Mesh(new THREE.BoxGeometry(3.75, 2.45, 2.5), mats.plaster);
+    body.position.set(0, 1.46, -0.1);
+    parent.add(body);
+    const topBand = new THREE.Mesh(new THREE.BoxGeometry(3.84, 0.2, 2.6), mats.concreteMid);
+    topBand.position.set(0, 2.68, -0.1);
+    parent.add(topBand);
+    for (const wy of [1.05, 1.85]) {
+      const strip = new THREE.Mesh(new THREE.BoxGeometry(3.25, 0.34, 0.08), mats.windowWarm);
+      strip.position.set(0, wy, 1.16);
+      parent.add(strip);
+    }
+    const canopy = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.14, 0.9), mats.concreteDark);
+    canopy.position.set(0, 0.92, 1.45);
+    parent.add(canopy);
+    // Warm terracotta medical cross emblem on roof parapet
+    const crossH = new THREE.Mesh(new THREE.BoxGeometry(0.88, 0.26, 0.14), mats.crimson);
+    crossH.position.set(0, 3.12, 1.18);
+    parent.add(crossH);
+    const crossV = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.88, 0.14), mats.crimson);
+    crossV.position.set(0, 3.12, 1.18);
+    parent.add(crossV);
+    const helipad = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.78, 0.08, 20), mats.asphalt);
+    helipad.position.set(-0.7, 2.82, -0.2);
+    parent.add(helipad);
+  } else if (b.type === 'exchange') {
+    const base = new THREE.Mesh(new THREE.BoxGeometry(3.8, 0.28, 3.4), mats.concreteDark);
+    base.position.y = 0.15;
+    parent.add(base);
+    const atrium = new THREE.Mesh(new THREE.BoxGeometry(3.15, 1.5, 2.75), mats.stone);
+    atrium.position.y = 1.02;
+    parent.add(atrium);
+    const tower = new THREE.Mesh(new THREE.BoxGeometry(2.15, 3.65, 1.85), mats.glassWarm);
+    tower.position.set(0, 3.35, -0.1);
+    parent.add(tower);
+    for (let f = 0; f < 4; f += 1) {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(2.24, 0.12, 1.94), mats.bronze);
+      m.position.set(0, 2.1 + f * 0.82, -0.1);
+      parent.add(m);
+    }
+    const litF = new THREE.Mesh(new THREE.BoxGeometry(1.72, 2.8, 0.06), mats.windowWarm);
+    litF.position.set(0, 3.3, 0.84);
+    parent.add(litF);
+    const spire = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.12, 1.45, 8), mats.brass);
+    spire.position.set(0, 5.85, -0.1);
+    parent.add(spire);
+  } else if (b.type === 'datacenter') {
+    const base = new THREE.Mesh(new THREE.BoxGeometry(4.0, 0.26, 3.2), mats.concreteDark);
+    base.position.y = 0.14;
+    parent.add(base);
+    const shell = new THREE.Mesh(new THREE.BoxGeometry(3.55, 2.15, 2.6), mats.asphalt);
+    shell.position.y = 1.32;
+    parent.add(shell);
+    for (let i = -3; i <= 3; i += 1) {
+      const fin = new THREE.Mesh(new THREE.BoxGeometry(0.12, 2.02, 2.74), mats.bronze);
+      fin.position.set(i * 0.48, 1.32, 0);
+      parent.add(fin);
+    }
+    const ledBand = new THREE.Mesh(new THREE.BoxGeometry(3.62, 0.14, 0.08), mats.windowWarm);
+    ledBand.position.set(0, 1.95, 1.32);
+    parent.add(ledBand);
+    for (const sx of [-1.05, 0, 1.05]) {
+      const chiller = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.36, 0.58, 12), mats.concreteMid);
+      chiller.position.set(sx, 2.68, -0.35);
+      parent.add(chiller);
+    }
+    const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.08, 1.5, 8), mats.brass);
+    mast.position.set(1.25, 3.15, 0.65);
+    parent.add(mast);
+  } else if (b.type === 'media_hub') {
+    const base = new THREE.Mesh(new THREE.BoxGeometry(3.6, 0.24, 3.0), mats.concreteDark);
+    base.position.y = 0.13;
+    parent.add(base);
+    const studio = new THREE.Mesh(new THREE.BoxGeometry(3.1, 2.0, 2.3), mats.concreteMid);
+    studio.position.y = 1.24;
+    parent.add(studio);
+    const screen = new THREE.Mesh(new THREE.BoxGeometry(2.5, 1.1, 0.1), mats.windowWarm);
+    screen.position.set(0, 1.38, 1.17);
+    parent.add(screen);
+    const frame = new THREE.Mesh(new THREE.BoxGeometry(3.22, 0.18, 2.42), mats.bronze);
+    frame.position.y = 2.28;
+    parent.add(frame);
+    const dishGroup = new THREE.Group();
+    dishGroup.position.set(0, 2.55, 0);
+    const stalk = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.14, 1.35, 10), mats.iron);
+    stalk.position.y = 0.62;
+    dishGroup.add(stalk);
+    const dish = new THREE.Mesh(new THREE.ConeGeometry(0.75, 0.36, 16, 1, true), mats.concreteLight);
+    dish.position.set(0, 1.38, 0.22);
+    dish.rotation.x = Math.PI * 0.68;
+    dishGroup.add(dish);
+    const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.11, 10, 8), mats.ember);
+    beacon.position.set(0, 1.52, 0.56);
+    dishGroup.add(beacon);
+    parent.add(dishGroup);
+    rotatingParts.push({ obj: dishGroup, speed: 0.32, axis: 'y' });
+  } else if (b.type === 'solar_grid') {
+    const pad = new THREE.Mesh(new THREE.BoxGeometry(3.8, 0.16, 3.4), mats.concreteDark);
+    pad.position.y = 0.09;
+    parent.add(pad);
+    for (const sz of [-0.95, 0.0, 0.95]) {
+      for (const sx of [-1.15, 0.0, 1.15]) {
+        const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.06, 0.55, 6), mats.iron);
+        leg.position.set(sx, 0.36, sz);
+        parent.add(leg);
+        const panel = new THREE.Mesh(new THREE.BoxGeometry(0.96, 0.06, 0.68), mats.solarPanel);
+        panel.position.set(sx, 0.66, sz);
+        panel.rotation.x = 0.34;
+        parent.add(panel);
+        const trim = new THREE.Mesh(new THREE.BoxGeometry(0.98, 0.04, 0.7), mats.bronze);
+        trim.position.set(sx, 0.63, sz);
+        trim.rotation.x = 0.34;
+        parent.add(trim);
+      }
+    }
+    const inverter = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.72, 0.45), mats.concreteMid);
+    inverter.position.set(1.52, 0.48, -1.25);
+    parent.add(inverter);
+  } else if (b.type === 'avenue') {
+    const slab = new THREE.Mesh(new THREE.BoxGeometry(4.8, 0.14, 1.95), mats.asphalt);
+    slab.position.y = 0.09;
+    parent.add(slab);
+    for (let i = -2; i <= 2; i += 1) {
+      const dash = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.04, 0.08), mats.plaster);
+      dash.position.set(i * 0.92, 0.16, 0);
+      parent.add(dash);
+    }
+    for (const sz of [-1.06, 1.06]) {
+      const curb = new THREE.Mesh(new THREE.BoxGeometry(4.82, 0.2, 0.2), mats.concreteMid);
+      curb.position.set(0, 0.12, sz);
+      parent.add(curb);
+    }
+    for (const sx of [-1.7, 1.7]) {
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.055, 1.85, 8), mats.iron);
+      post.position.set(sx, 1.02, 1.06);
+      parent.add(post);
+      const arm = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.06, 0.48), mats.iron);
+      arm.position.set(sx, 1.92, 0.85);
+      parent.add(arm);
+      const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.08, 0.26), mats.windowWarm);
+      lamp.position.set(sx, 1.88, 0.68);
+      parent.add(lamp);
+    }
+  } else if (b.type === 'climate_lab') {
+    const base = new THREE.Mesh(new THREE.CylinderGeometry(2.2, 2.38, 0.26, 20), mats.concreteDark);
+    base.position.y = 0.14;
+    parent.add(base);
+    const hall = new THREE.Mesh(new THREE.CylinderGeometry(1.75, 1.88, 1.5, 20), mats.climateGreen);
+    hall.position.y = 1.0;
+    parent.add(hall);
+    const bioDome = new THREE.Mesh(
+      new THREE.SphereGeometry(1.72, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.5),
+      mats.glassWarm
+    );
+    bioDome.position.y = 1.72;
+    parent.add(bioDome);
+    const rib1 = new THREE.Mesh(new THREE.TorusGeometry(1.76, 0.055, 8, 28), mats.bronze);
+    rib1.position.y = 1.72;
+    parent.add(rib1);
+    const rib2 = rib1.clone();
+    rib2.rotation.y = Math.PI * 0.5;
+    parent.add(rib2);
+    const scrubber = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.38, 2.4, 12), mats.concreteLight);
+    scrubber.position.set(1.55, 1.38, -0.75);
+    parent.add(scrubber);
+    const fan = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.05, 6, 12), mats.brass);
+    fan.rotation.x = Math.PI * 0.5;
+    fan.position.set(1.55, 2.6, -0.75);
+    parent.add(fan);
+    rotatingParts.push({ obj: fan, speed: 1.8, axis: 'z' });
+  } else if (b.type === 'fusion_plant') {
+    const base = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.32, 3.8), mats.concreteDark);
+    base.position.y = 0.17;
+    parent.add(base);
+    const hall = new THREE.Mesh(new THREE.BoxGeometry(3.8, 1.15, 3.2), mats.concreteMid);
+    hall.position.y = 0.9;
+    parent.add(hall);
+    const torusChamber = new THREE.Mesh(new THREE.TorusGeometry(1.05, 0.42, 14, 32), mats.bronze);
+    torusChamber.rotation.x = Math.PI * 0.5;
+    torusChamber.position.y = 2.05;
+    parent.add(torusChamber);
+    const coreGlow = new THREE.Mesh(new THREE.TorusGeometry(1.05, 0.16, 10, 28), mats.fusionCore);
+    coreGlow.rotation.x = Math.PI * 0.5;
+    coreGlow.position.y = 2.05;
+    parent.add(coreGlow);
+    const containmentRing = new THREE.Mesh(new THREE.TorusGeometry(1.38, 0.06, 8, 32), mats.brass);
+    containmentRing.position.y = 2.3;
+    parent.add(containmentRing);
+    const coreOrb = new THREE.Mesh(new THREE.OctahedronGeometry(0.32, 1), mats.fusionCore);
+    coreOrb.position.y = 2.28;
+    parent.add(coreOrb);
+    for (const sx of [-1.45, 1.45]) {
+      const stack = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.42, 3.2, 14), mats.concreteLight);
+      stack.position.set(sx, 2.05, -1.05);
+      parent.add(stack);
+    }
+    rotatingParts.push({ obj: containmentRing, speed: 1.05, axis: 'y' });
+    rotatingParts.push({ obj: coreOrb, speed: -1.4, axis: 'y' });
   }
 
   markShadows(parent, true, true);

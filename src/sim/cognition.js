@@ -20,7 +20,21 @@ import {
   getExperimentTargetCoords,
   maybeProposeExperiment,
   contributeExperimentSample,
+  maybeStartPerturbationTest,
 } from './experiments.js';
+import {
+  draftAndVoteLaw,
+  foundCitizenStartup,
+  runChangepointAudit,
+} from './society.js';
+import {
+  getOpenInquiries,
+  getInquiryTargetCoords,
+  proposeInquiry,
+  contributeToInquiry,
+  evolveCitizen,
+  maybeRefuteInquiry,
+} from './inquiry.js';
 import { t, tRaw } from '../i18n/index.js';
 
 function dist(ax, az, bx, bz) {
@@ -67,92 +81,264 @@ export function evaluateTaskUtilities(sim, c) {
   const candidates = [];
   const temp = sim.world.temperature ?? 16;
   const isCold = temp <= 5;
-  const isNight = (sim.world.dayProgress > 0.78 || sim.world.dayProgress < 0.14);
-  const shelterDecree = getDecreeBonus(sim, 'shelter');
-  const foodDecree = getDecreeBonus(sim, 'food');
-  const researchDecree = getDecreeBonus(sim, 'research');
-  const edgeDecree = getDecreeBonus(sim, 'edge');
-  const expDecree = getDecreeBonus(sim, 'experiment');
+  const dp = sim.world.dayProgress ?? 0.3;
+  const isNight = dp > 0.78 || dp < 0.14;
+  const chrono = c.chronotype || 'diurnal';
+  const wantsRestNow = chrono === 'nocturnal'
+    ? (dp > 0.35 && dp < 0.65)
+    : chrono === 'vesperal'
+      ? (dp < 0.25)
+      : isNight;
+  const nocturnalBonus = (isNight && chrono === 'nocturnal') ? 14 : 0;
+  const freeWill = sim.worldParams?.freeWillAutonomy ?? 1.65;
+  const soc = sim.society || {};
+  const values = c.values || {};
 
   const push = (score, task) => {
-    candidates.push({ score: Math.round((score + sim.rng.range(0, 6)) * 10) / 10, task });
+    candidates.push({ score: Math.round((score + sim.rng.range(0, 7)) * 10) / 10, task });
   };
 
-  // 1. Rest
-  const shelter = findNearestBuilding(sim, c.x, c.z, (b) =>
-    b.stage === 'complete' && (b.type === 'house' || b.type === 'shelter' || b.type === 'campfire')
+  // 1. Rest in Apartment / Hospital / Shelter (respecting 24/7 chronotype)
+  const home = findNearestBuilding(sim, c.x, c.z, (b) =>
+    b.stage === 'complete' && (b.type === 'apartment' || b.type === 'house' || b.type === 'shelter' || b.type === 'hospital')
   );
-  const restScore = (100 - c.needs.energy) * 1.1 + (isNight ? 20 : 0) + ((c.health || 90) < 60 ? 22 : 0) * shelterDecree;
-  push(c.needs.energy < 28 ? restScore + 35 : restScore * 0.65, {
+  const restBonus = wantsRestNow ? (chrono === 'diurnal' ? 16 : 14) : 0;
+  const restScore = (100 - c.needs.energy) * 1.08 + restBonus + ((c.health || 90) < 60 ? 28 : 0);
+  push(c.needs.energy < 24 ? restScore + 36 : restScore * 0.54, {
     action: 'rest',
-    x: shelter ? shelter.x : 4,
-    z: shelter ? shelter.z : 2,
-    ref: shelter ? shelter.id : null,
+    x: home ? home.x : 4,
+    z: home ? home.z : 10,
+    ref: home ? home.id : null,
     planKey: 'sim.planDefault',
     planParams: {},
-    duration: 5.5,
+    duration: 5.0,
   });
 
-  // 2. Warm by fire in cold/winter weather
-  const campfire = findNearestBuilding(sim, c.x, c.z, (b) =>
-    b.stage === 'complete' && (b.type === 'campfire' || b.type === 'house')
-  );
-  if (campfire && (isCold || c.needs.shelter < 42)) {
-    const warmScore = ((isCold ? 55 : 25) + (100 - c.needs.shelter) * 0.6) * shelterDecree;
-    push(warmScore, {
+  // 2. Warm up if cold
+  if (home && (isCold || c.needs.shelter < 38)) {
+    push(48 + (100 - c.needs.shelter) * 0.6, {
       action: 'warm_by_fire',
-      x: campfire.x + sim.rng.range(-1.4, 1.4),
-      z: campfire.z + sim.rng.range(-1.4, 1.4),
-      ref: campfire.id,
+      x: home.x + sim.rng.range(-1.4, 1.4),
+      z: home.z + sim.rng.range(-1.4, 1.4),
+      ref: home.id,
       planKey: 'sim.planWarm',
       planParams: {},
-      duration: 4.5,
+      duration: 4.2,
     });
   }
 
-  // 3. Eat / forage if hungry
+  // 3. Eat / dining
   if (sim.world.stockpile.food >= 2) {
-    const eatTarget = findNearestBuilding(sim, c.x, c.z, (b) =>
-      b.stage === 'complete' && (b.type === 'granary' || b.type === 'campfire')
-    );
-    push(c.needs.hunger > 70 ? 96 + (c.needs.hunger - 70) : c.needs.hunger * 0.55, {
+    const plaza = findNearestBuilding(sim, c.x, c.z, (b) => b.stage === 'complete' && (b.type === 'plaza' || b.type === 'apartment'));
+    push(c.needs.hunger > 72 ? 96 + (c.needs.hunger - 72) : c.needs.hunger * 0.45, {
       action: 'eat',
-      x: eatTarget ? eatTarget.x : 4,
-      z: eatTarget ? eatTarget.z : 2,
-      ref: eatTarget ? eatTarget.id : null,
+      x: plaza ? plaza.x : 6,
+      z: plaza ? plaza.z : 2,
+      ref: plaza ? plaza.id : null,
       planKey: 'sim.planDefault',
       planParams: {},
-      duration: 3.4,
+      duration: 3.0,
     });
   }
 
-  // 4. Inspect unstudied Monolith
+  // 4. Inspect Monolith
   if (sim.world.monoliths.length > 0 && c.traits.curiosity > 0.3) {
     const unstudied = sim.world.monoliths.find((m) => !m.inspectedBy.includes(c.id));
     if (unstudied) {
-      const mScore = 62 + c.traits.curiosity * 32 + (c.epistemic.anomalyCount > 0 ? 18 : 0) + (c.ambition === 'decode_reality' ? 16 : 0);
-      push(mScore, {
+      push(66 + c.traits.curiosity * 32 + (c.epistemic.anomalyCount > 0 ? 18 : 0), {
         action: 'inspect_monolith',
         x: unstudied.x,
         z: unstudied.z,
         ref: unstudied.id,
         planKey: 'sim.planMonolith',
         planParams: {},
-        duration: 5.5,
+        duration: 5.2,
       });
     }
   }
 
-  // 5. Build or haul material for active blueprints
+  // 5b. 24/7 Dual-World Philosophical, Psychological, Scientific & Moral Inquiry + Self-Learning
+  const openInqs = getOpenInquiries(sim);
+  if (openInqs.length > 0 && c.needs.energy > 18) {
+    const q = openInqs[sim.rng.int(0, openInqs.length - 1)];
+    const tgt = getInquiryTargetCoords(sim, q);
+    const domainAffinity = (q.domain === 'philosophical' && (values.autonomy || 0.5) > 0.58)
+      || (q.domain === 'psychological' && (values.empathy || 0.5) > 0.55)
+      || (q.domain === 'scientific' && (c.vocation === 'ai_researcher' || c.vocation === 'engineer'))
+      || (q.domain === 'moral' && (values.equality || 0.5) > 0.55) ? 14 : 0;
+    push((52 + (c.traits.curiosity || 0.5) * 24 + domainAffinity + nocturnalBonus) * (0.8 + freeWill * 0.16), {
+      action: 'solve_inquiry',
+      x: tgt.x + sim.rng.range(-1.8, 1.8),
+      z: tgt.z + sim.rng.range(-1.8, 1.8),
+      ref: q.id,
+      planKey: 'sim.planSolveInquiry',
+      planParams: { inquiryKey: q.catalogId, domainKey: q.domain },
+      duration: 4.8,
+    });
+  }
+
+  if (openInqs.length < 4 && c.cooldowns.research <= 0 && c.needs.energy > 22 && ((c.iq || 140) >= 130 || c.traits.curiosity > 0.52)) {
+    const plazaOrUni = findNearestBuilding(sim, c.x, c.z, (b) => b.stage === 'complete' && (b.type === 'university' || b.type === 'plaza'));
+    push((44 + (c.traits.curiosity || 0.5) * 22 + (values.autonomy || 0.5) * 14 + nocturnalBonus) * (0.75 + freeWill * 0.2), {
+      action: 'raise_inquiry',
+      x: plazaOrUni ? plazaOrUni.x + sim.rng.range(-1.8, 1.8) : 6,
+      z: plazaOrUni ? plazaOrUni.z + sim.rng.range(-1.8, 1.8) : 2,
+      ref: plazaOrUni ? plazaOrUni.id : null,
+      planKey: 'sim.planRaiseInquiry',
+      planParams: {},
+      duration: 4.6,
+    });
+  }
+
+  const uniForLearn = findNearestBuilding(sim, c.x, c.z, (b) => b.stage === 'complete' && (b.type === 'university' || b.type === 'datacenter'));
+  if (uniForLearn && c.needs.energy > 20) {
+    push(40 + (c.traits.curiosity || 0.5) * 20 + (values.truth || 0.5) * 12 + nocturnalBonus * 0.85, {
+      action: 'self_learn',
+      x: uniForLearn.x + sim.rng.range(-1.6, 1.6),
+      z: uniForLearn.z + sim.rng.range(-1.6, 1.6),
+      ref: uniForLearn.id,
+      planKey: 'sim.planSelfLearn',
+      planParams: {},
+      duration: 4.6,
+    });
+  }
+
+  // 5. Statistical Changepoint Audit (high-IQ scientists detecting hidden parameter shifts!)
+  const auditSite = findNearestBuilding(sim, c.x, c.z, (b) =>
+    b.stage === 'complete' && (b.type === 'datacenter' || b.type === 'university' || b.type === 'observatory')
+  );
+  if (auditSite && c.cooldowns.research <= 0 && ((c.iq || 130) >= 132 || c.vocation === 'ai_researcher')) {
+    const p = sim.worldParams || {};
+    const bestShock = (sim.hiddenShocks || []).find((s) => sim.tick - s.tick <= 240 && !s.detectedBy.includes(c.id));
+    const snrBoost = bestShock
+      ? (74 + bestShock.normDelta * 68) * Math.max(0.42, 1.0 - ((p.misinfoNoise ?? 22) / 130))
+      : 34;
+    const auditScore = snrBoost + (values.truth || 0.5) * 20 + (c.epistemic.anomalyCount > 0 ? 14 : 0);
+    push(auditScore, {
+      action: 'statistical_audit',
+      x: auditSite.x + sim.rng.range(-1.6, 1.6),
+      z: auditSite.z + sim.rng.range(-1.6, 1.6),
+      ref: auditSite.id,
+      planKey: 'sim.planAudit',
+      planParams: {},
+      duration: 5.2,
+    });
+  }
+
+  // 6. Modern Careers & Institutions (boycott suppresses routine corporate work for autonomous citizens)
+  const boycottPenalty = soc.boycottActive && (values.autonomy || 0.5) > 0.55 ? 26 : 0;
+  const uni = findNearestBuilding(sim, c.x, c.z, (b) => b.stage === 'complete' && (b.type === 'university' || b.type === 'datacenter'));
+  if (uni) {
+    push(42 + (c.vocation === 'ai_researcher' || c.vocation === 'engineer' ? 28 : 0) + (values.innovation || 0.5) * 16 - boycottPenalty * 0.6, {
+      action: 'work_research',
+      x: uni.x + sim.rng.range(-1.6, 1.6),
+      z: uni.z + sim.rng.range(-1.6, 1.6),
+      ref: uni.id,
+      planKey: 'sim.planWorkResearch',
+      planParams: {},
+      duration: 5.2,
+    });
+  }
+
+  const exch = findNearestBuilding(sim, c.x, c.z, (b) => b.stage === 'complete' && b.type === 'exchange');
+  if (exch) {
+    push(36 + (c.vocation === 'economist' || c.vocation === 'entrepreneur' ? 30 : 0) + ((c.wealth || 40) < 35 ? 16 : 0) - boycottPenalty, {
+      action: 'work_finance',
+      x: exch.x + sim.rng.range(-1.4, 1.4),
+      z: exch.z + sim.rng.range(-1.4, 1.4),
+      ref: exch.id,
+      planKey: 'sim.planWorkFinance',
+      planParams: {},
+      duration: 5.0,
+    });
+  }
+
+  const hosp = findNearestBuilding(sim, c.x, c.z, (b) => b.stage === 'complete' && b.type === 'hospital');
+  if (hosp) {
+    push(32 + (c.vocation === 'physician' ? 34 : 0) + (values.empathy || 0.5) * 14, {
+      action: 'work_medical',
+      x: hosp.x + sim.rng.range(-1.4, 1.4),
+      z: hosp.z + sim.rng.range(-1.4, 1.4),
+      ref: hosp.id,
+      planKey: 'sim.planWorkMedical',
+      planParams: {},
+      duration: 5.0,
+    });
+  }
+
+  const media = findNearestBuilding(sim, c.x, c.z, (b) => b.stage === 'complete' && b.type === 'media_hub');
+  if (media) {
+    push(34 + (c.vocation === 'journalist' ? 32 : 0) + (values.truth || 0.5) * 16, {
+      action: 'work_journalism',
+      x: media.x + sim.rng.range(-1.4, 1.4),
+      z: media.z + sim.rng.range(-1.4, 1.4),
+      ref: media.id,
+      planKey: 'sim.planWorkJournalism',
+      planParams: {},
+      duration: 5.0,
+    });
+  }
+
+  const parl = findNearestBuilding(sim, c.x, c.z, (b) => b.stage === 'complete' && b.type === 'parliament');
+  if (parl) {
+    push(34 + (c.vocation === 'jurist' ? 32 : 0) + (values.security || 0.5) * 12, {
+      action: 'work_law',
+      x: parl.x + sim.rng.range(-1.6, 1.6),
+      z: parl.z + sim.rng.range(-1.6, 1.6),
+      ref: parl.id,
+      planKey: 'sim.planWorkLaw',
+      planParams: {},
+      duration: 5.0,
+    });
+    if (c.cooldowns.debate <= 0 && (c.vocation === 'jurist' || c.vocation === 'activist' || c.id === soc.presidentId)) {
+      push(44 * freeWill * 0.8 + (soc.unrest || 0) * 0.25, {
+        action: 'draft_bill',
+        x: parl.x,
+        z: parl.z,
+        ref: parl.id,
+        planKey: 'sim.planDraftBill',
+        planParams: {},
+        duration: 5.2,
+      });
+    }
+  }
+
+  // 7. Free-Will Startup Founding
+  if (!c.startupName && (soc.startups?.length || 0) < 10 && c.age >= 22 && c.traits.creativity > 0.62 && (values.autonomy || 0.5) > 0.55) {
+    push((38 + c.traits.creativity * 22 + (c.vocation === 'entrepreneur' ? 24 : 0)) * (0.75 + freeWill * 0.25), {
+      action: 'found_startup',
+      x: exch ? exch.x : 15,
+      z: exch ? exch.z : 4,
+      ref: exch ? exch.id : null,
+      planKey: 'sim.planStartup',
+      planParams: {},
+      duration: 5.2,
+    });
+  }
+
+  // 8. Free-Will Protest at Plaza when dissent or societal crisis rises
+  const plaza = findNearestBuilding(sim, c.x, c.z, (b) => b.stage === 'complete' && b.type === 'plaza');
+  if (plaza && ((c.dissent || 0) >= 24 || (soc.unrest || 0) >= 28 || c.vocation === 'activist')) {
+    const pScore = ((c.dissent || 0) * 0.75 + (soc.unrest || 0) * 0.5 + (values.autonomy || 0.5) * 18) * (0.65 + freeWill * 0.35);
+    push(pScore, {
+      action: 'protest_plaza',
+      x: plaza.x + sim.rng.range(-2.6, 2.6),
+      z: plaza.z + sim.rng.range(-2.6, 2.6),
+      ref: plaza.id,
+      planKey: 'sim.planProtest',
+      planParams: {},
+      duration: 5.4,
+    });
+  }
+
+  // 9. Build / haul materials for active modern blueprints
   const blueprint = findNearestBuilding(sim, c.x, c.z, (b) => b.stage !== 'complete');
   if (blueprint) {
     const needed = getNeededMaterialForBlueprint(blueprint);
-    const buildBias = (c.vocation === 'builder' || c.vocation === 'artisan' ? 22 : 0)
-      + (c.ambition === 'master_craft' ? 14 : 0)
-      + c.traits.diligence * 16;
+    const buildBias = (c.vocation === 'engineer' ? 18 : 0) + c.traits.diligence * 12;
     if (needed) {
       if ((c.inventory[needed] || 0) >= 2) {
-        push(76 + buildBias, {
+        push(66 + buildBias, {
           action: 'haul_material',
           x: blueprint.x,
           z: blueprint.z,
@@ -163,7 +349,7 @@ export function evaluateTaskUtilities(sim, c) {
           duration: 3.0,
         });
       } else if ((sim.world.stockpile[needed] || 0) >= 2) {
-        push(66 + buildBias, {
+        push(56 + buildBias, {
           action: 'haul_material',
           x: blueprint.x,
           z: blueprint.z,
@@ -178,220 +364,144 @@ export function evaluateTaskUtilities(sim, c) {
         const resNode = findNearestResource(sim, c.x, c.z, needed);
         if (resNode) {
           const action = needed === 'wood' ? 'gather_wood' : needed === 'stone' ? 'gather_stone' : needed === 'ore' ? 'gather_ore' : 'forage';
-          push(58 + buildBias, {
+          push(46 + buildBias, {
             action,
             x: resNode.x,
             z: resNode.z,
             ref: resNode.id,
             planKey: 'sim.planBuild',
             planParams: { buildingKey: blueprint.type },
-            duration: 5.2,
+            duration: 4.8,
           });
         }
       }
     } else {
-      push(70 + buildBias, {
+      push(62 + buildBias, {
         action: 'build',
         x: blueprint.x,
         z: blueprint.z,
         ref: blueprint.id,
         planKey: 'sim.planBuild',
         planParams: { buildingKey: blueprint.type },
-        duration: 5.8,
+        duration: 5.2,
       });
     }
   }
 
-  // 6. Active Scientific Experiment sampling
+  // 10. Formal scientific experiments
   const activeExps = getActiveExperiments(sim);
   if (activeExps.length > 0 && c.cooldowns.research <= 0) {
     const exp = activeExps[0];
     const target = getExperimentTargetCoords(sim, exp);
-    const expScore = (42 + c.traits.curiosity * 28 + (c.vocation === 'scholar' || c.vocation === 'engineer' ? 22 : 0) + (c.ambition === 'decode_reality' ? 16 : 0)) * expDecree;
-    push(expScore, {
+    push(48 + c.traits.curiosity * 28 + (c.vocation === 'ai_researcher' ? 18 : 0), {
       action: 'run_experiment',
       x: target.x,
       z: target.z,
       ref: exp.id,
       planKey: 'sim.planExperiment',
       planParams: { experimentKey: exp.id },
-      duration: 5.5,
+      duration: 5.2,
     });
   }
 
-  // 7. Observatory measurement in Era IV+
-  if (sim.era >= 4 && c.cooldowns.research <= 0 && sim.tick - c.epistemic.lastMeasureTick > 85) {
-    const lab = findNearestBuilding(sim, c.x, c.z, (b) =>
-      b.stage === 'complete' && (b.type === 'observatory' || b.type === 'telemetry_tower')
-    );
-    if (lab) {
-      push((44 + c.traits.curiosity * 24 + (c.vocation === 'scholar' ? 18 : 0)) * expDecree, {
-        action: 'experiment_measure',
-        x: lab.x,
-        z: lab.z,
-        ref: lab.id,
-        planKey: 'sim.planResearch',
-        planParams: { techKey: 'meta_cognition' },
-        duration: 5.5,
-      });
-    }
-  }
-
-  // 8. Research discoverable technologies
+  // 11. Research frontier technologies
   const readyTechs = getDiscoverableTechs(sim);
   if (readyTechs.length > 0 && c.cooldowns.research <= 0) {
-    const lib = findNearestBuilding(sim, c.x, c.z, (b) =>
-      b.stage === 'complete' && (b.type === 'library' || b.type === 'workshop' || b.type === 'campfire')
-    );
     const chosenTech = readyTechs[0];
-    const scholarBias = (c.vocation === 'scholar' || c.vocation === 'engineer' || c.vocation === 'orator' ? 24 : 4)
-      + (c.ambition === 'preserve_archive' || c.ambition === 'chart_cosmos' ? 14 : 0);
-    push((38 + scholarBias + c.traits.curiosity * 22) * researchDecree, {
+    const rScore = (44 + (c.vocation === 'ai_researcher' || c.vocation === 'engineer' ? 24 : 6) + c.traits.curiosity * 20) * getDecreeBonus(sim, 'research');
+    push(rScore, {
       action: 'research',
-      x: lib ? lib.x : 4,
-      z: lib ? lib.z : 2,
+      x: uni ? uni.x : 16,
+      z: uni ? uni.z : -6,
       ref: chosenTech.id,
       planKey: 'sim.planResearch',
       planParams: { techKey: chosenTech.id },
-      duration: 5.8,
+      duration: 5.2,
     });
   }
 
-  // 9. Plaza debate
-  const plaza = findNearestBuilding(sim, c.x, c.z, (b) => b.stage === 'complete' && b.type === 'plaza');
-  if (plaza && c.cooldowns.debate <= 0 && (c.epistemic.faction !== 'none' || c.vocation === 'orator')) {
-    const dScore = 30 + c.traits.sociability * 24 + (c.vocation === 'orator' ? 18 : 0) + (c.ambition === 'unite_polis' ? 16 : 0);
-    push(dScore, {
+  // 12. Plaza debate
+  if (plaza && c.cooldowns.debate <= 0) {
+    push(32 + c.traits.sociability * 22 + (c.epistemic.faction !== 'none' ? 14 : 0), {
       action: 'debate_plaza',
       x: plaza.x + sim.rng.range(-2.2, 2.2),
       z: plaza.z + sim.rng.range(-2.2, 2.2),
       ref: plaza.id,
       planKey: 'sim.planDebate',
       planParams: {},
-      duration: 5.2,
+      duration: 4.8,
     });
   }
 
-  // 10. Explore world boundary
+  // 13. Explore world boundary (boosted by freeWillAutonomy)
   if (c.cooldowns.edge <= 0 && (c.traits.curiosity > 0.62 || c.epistemic.anomalyCount >= 1)) {
     const side = sim.rng.int(0, 3);
     const edgeCoord = WORLD_HALF - 2.0;
-    let tx = 0;
-    let tz = 0;
+    let tx = 0; let tz = 0;
     if (side === 0) { tx = edgeCoord; tz = sim.rng.range(-20, 20); }
     else if (side === 1) { tx = -edgeCoord; tz = sim.rng.range(-20, 20); }
     else if (side === 2) { tx = sim.rng.range(-20, 20); tz = edgeCoord; }
     else { tx = sim.rng.range(-20, 20); tz = -edgeCoord; }
-
-    const eScore = (24 + c.traits.curiosity * 20 + (sim.era - 1) * 5 + (c.ambition === 'decode_reality' ? 14 : 0)) * edgeDecree;
-    push(eScore, {
+    push((26 + c.traits.curiosity * 20 + (sim.era - 1) * 5) * (0.7 + freeWill * 0.3), {
       action: 'explore_edge',
       x: tx,
       z: tz,
       ref: null,
       planKey: 'sim.planEdge',
       planParams: {},
-      duration: 4.8,
+      duration: 4.6,
     });
   }
 
-  // 11. Farming & foraging food security
-  const foodNeed = sim.world.stockpile.food < 75 ? 58 + (75 - sim.world.stockpile.food) * 0.65 : 26;
-  const completedFarm = findNearestBuilding(sim, c.x, c.z, (b) => b.stage === 'complete' && b.type === 'farm');
-  if (completedFarm) {
-    push((foodNeed + (c.vocation === 'farmer' ? 16 : 0)) * foodDecree, {
-      action: 'farm',
-      x: completedFarm.x + sim.rng.range(-1.4, 1.4),
-      z: completedFarm.z + sim.rng.range(-1.4, 1.4),
-      ref: completedFarm.id,
+  // 14. Socialize & stargaze
+  if (plaza && c.cooldowns.talk <= 0) {
+    push((100 - c.needs.social) * 0.55 + c.traits.sociability * 14, {
+      action: 'converse',
+      x: plaza.x + sim.rng.range(-2.4, 2.4),
+      z: plaza.z + sim.rng.range(-2.4, 2.4),
+      ref: plaza.id,
       planKey: 'sim.planDefault',
       planParams: {},
-      duration: 5.2,
+      duration: 4.0,
     });
   }
-  const foodNode = findNearestResource(sim, c.x, c.z, 'food');
-  if (foodNode) {
-    push((foodNeed * 0.88 + (c.vocation === 'forager' ? 12 : 0)) * foodDecree, {
-      action: 'forage',
-      x: foodNode.x,
-      z: foodNode.z,
-      ref: foodNode.id,
-      planKey: 'sim.planDefault',
+  if (isNight && c.traits.curiosity > 0.55) {
+    push(34 + c.traits.curiosity * 18, {
+      action: 'stargaze',
+      x: 6 + sim.rng.range(-5, 5),
+      z: 2 + sim.rng.range(-5, 5),
+      ref: null,
+      planKey: 'sim.planStargaze',
       planParams: {},
-      duration: 5.0,
-    });
-  }
-
-  // 12. Mentor youth when adult knows techs
-  const youth = sim.citizens.find((o) => o.alive && o.id !== c.id && o.age < 17 && c.knownTechs.some((tid) => !o.knownTechs.includes(tid)));
-  if (youth && c.age >= 24 && c.knownTechs.length > 0 && c.cooldowns.talk <= 0) {
-    push(34 + c.traits.sociability * 18 + (c.ambition === 'found_lineage' ? 14 : 0), {
-      action: 'mentor_youth',
-      x: youth.x,
-      z: youth.z,
-      ref: youth.id,
-      planKey: 'sim.planMentor',
-      planParams: { target: youth.givenName },
       duration: 4.2,
     });
   }
 
-  // 13. Stargaze at dusk/night for curious/cosmos ambition
-  if (isNight && c.traits.curiosity > 0.55) {
-    push(32 + c.traits.curiosity * 20 + (c.ambition === 'chart_cosmos' ? 18 : 0), {
-      action: 'stargaze',
-      x: 4 + sim.rng.range(-6, 6),
-      z: 2 + sim.rng.range(-6, 6),
-      ref: null,
-      planKey: 'sim.planStargaze',
-      planParams: {},
-      duration: 4.5,
-    });
-  }
-
-  // 14. Socialize
-  if (c.cooldowns.talk <= 0) {
-    const camp = findNearestBuilding(sim, c.x, c.z, (b) => b.stage === 'complete' && (b.type === 'plaza' || b.type === 'campfire' || b.type === 'library'));
-    if (camp) {
-      push((100 - c.needs.social) * 0.68 + c.traits.sociability * 14, {
-        action: 'converse',
-        x: camp.x + sim.rng.range(-2.2, 2.2),
-        z: camp.z + sim.rng.range(-2.2, 2.2),
-        ref: camp.id,
+  // 15. Fallback resource gathering if stockpile runs low
+  if (sim.world.stockpile.food < 45 || sim.world.stockpile.stone < 30 || sim.world.stockpile.ore < 25) {
+    const want = sim.world.stockpile.food < 45 ? 'food' : sim.world.stockpile.ore < 25 ? 'ore' : 'stone';
+    const node = findNearestResource(sim, c.x, c.z, want);
+    if (node) {
+      push(48, {
+        action: want === 'food' ? 'forage' : want === 'ore' ? 'gather_ore' : 'gather_stone',
+        x: node.x,
+        z: node.z,
+        ref: node.id,
         planKey: 'sim.planDefault',
         planParams: {},
-        duration: 4.2,
+        duration: 4.8,
       });
     }
   }
 
-  // 15. Gather wood / stone / ore
-  let want = 'wood';
-  if (sim.world.stockpile.stone < 45 && sim.rng.chance(0.45)) want = 'stone';
-  if (sim.era >= 3 && sim.world.stockpile.ore < 40 && sim.rng.chance(0.32)) want = 'ore';
-  const node = findNearestResource(sim, c.x, c.z, want) || findNearestResource(sim, c.x, c.z, 'wood');
-  if (node) {
-    const action = node.type === 'wood' ? 'gather_wood' : node.type === 'stone' ? 'gather_stone' : node.type === 'ore' ? 'gather_ore' : 'forage';
-    push(36 + c.traits.diligence * 14, {
-      action,
-      x: node.x,
-      z: node.z,
-      ref: node.id,
-      planKey: 'sim.planDefault',
-      planParams: {},
-      duration: 5.0,
-    });
-  }
-
-  // Fallback idle
-  push(12, {
+  push(14, {
     action: 'idle',
     x: 6 + sim.rng.range(-8, 8),
     z: 2 + sim.rng.range(-8, 8),
     ref: null,
     planKey: 'sim.planDefault',
     planParams: {},
-    duration: 4.0,
+    duration: 3.8,
   });
 
   candidates.sort((a, b) => b.score - a.score);
@@ -402,7 +512,6 @@ export function chooseNextTask(sim, c) {
   const ranked = evaluateTaskUtilities(sim, c);
   const chosen = ranked[0].task;
 
-  // Store transparent white-box top-3 reasoning breakdown
   c.lastDecision = {
     chosen: chosen.action,
     scores: ranked.slice(0, 3).map((item) => ({
@@ -426,26 +535,13 @@ export function chooseNextTask(sim, c) {
 
 export function completeTaskAction(sim, c) {
   const act = c.currentAction;
-  const toolMult = c.knownTechs.includes('stone_tools') ? 1.35 : 1.0;
-  const metalMult = c.knownTechs.includes('metallurgy') ? 1.3 : 1.0;
-  const millMult = sim.buildings.some((b) => b.stage === 'complete' && b.type === 'mill') ? 1.25 : 1.0;
-  const foodDecree = getDecreeBonus(sim, 'food');
 
-  if (act === 'rest') {
-    c.needs.energy = Math.min(100, c.needs.energy + 36);
-    c.needs.shelter = Math.min(100, c.needs.shelter + 22);
-    c.health = Math.min(100, (c.health ?? 90) + 4.5);
-    updateMood(c, { dValence: 0.08, dStress: -0.1, dArousal: -0.08 });
+  if (act === 'rest' || act === 'warm_by_fire') {
+    c.needs.energy = Math.min(100, c.needs.energy + 34);
+    c.needs.shelter = Math.min(100, c.needs.shelter + 26);
+    c.health = Math.min(100, (c.health ?? 90) + 4.0);
+    updateMood(c, { dValence: 0.08, dStress: -0.1 });
     c.carriedItem = null;
-    return;
-  }
-
-  if (act === 'warm_by_fire') {
-    c.needs.shelter = Math.min(100, c.needs.shelter + 34);
-    c.needs.energy = Math.min(100, c.needs.energy + 12);
-    c.needs.social = Math.min(100, c.needs.social + 8);
-    c.health = Math.min(100, (c.health ?? 90) + 3.0);
-    updateMood(c, { dValence: 0.1, dStress: -0.12 });
     return;
   }
 
@@ -454,41 +550,165 @@ export function completeTaskAction(sim, c) {
     sim.world.stockpile.food -= take;
     c.needs.hunger = Math.max(0, c.needs.hunger - 48);
     c.needs.energy = Math.min(100, c.needs.energy + 10);
-    c.health = Math.min(100, (c.health ?? 90) + 2.0);
-    updateMood(c, { dValence: 0.07, dStress: -0.06 });
+    updateMood(c, { dValence: 0.06, dStress: -0.05 });
+    return;
+  }
+
+  if (act === 'work_research') {
+    c.cooldowns.research = 7;
+    grantSkill(c, 'ai_science', 2.4);
+    grantSkill(c, 'engineering', 1.2);
+    c.wealth = Math.round(((c.wealth || 40) + 3.2) * 10) / 10;
+    const ready = getDiscoverableTechs(sim);
+    if (ready.length > 0) {
+      sim.techProgress[ready[0].id] = (sim.techProgress[ready[0].id] || 0) + 0.16 * (sim.worldParams?.cognitiveMultiplier ?? 1.35);
+    }
+    return;
+  }
+
+  if (act === 'work_finance') {
+    grantSkill(c, 'economics', 2.2);
+    c.wealth = Math.round(((c.wealth || 40) + 4.5) * 10) / 10;
+    sim.world.stockpile.ore += 2;
+    sim.world.stockpile.stone += 2;
+    return;
+  }
+
+  if (act === 'work_medical') {
+    grantSkill(c, 'medicine', 2.4);
+    c.wealth = Math.round(((c.wealth || 40) + 3.5) * 10) / 10;
+    for (const o of sim.citizens) {
+      if (o.alive && dist(c.x, c.z, o.x, o.z) < 12) {
+        o.health = Math.min(100, (o.health ?? 90) + 4.5);
+        updateMood(o, { dStress: -0.06 });
+      }
+    }
+    return;
+  }
+
+  if (act === 'work_journalism') {
+    grantSkill(c, 'journalism', 2.4);
+    c.wealth = Math.round(((c.wealth || 40) + 2.8) * 10) / 10;
+    if (sim.rng.chance(0.28)) {
+      sim.logChronicle('social', 'sim.journalReport', {
+        name: c.name,
+        gini: String(sim.society?.gini ?? 0.34),
+        co2: String(Math.round(sim.society?.co2Ppm ?? 425)),
+      });
+    }
+    if (sim.rng.chance(0.22)) runChangepointAudit(sim, c);
+    return;
+  }
+
+  if (act === 'work_law') {
+    grantSkill(c, 'law', 2.4);
+    c.wealth = Math.round(((c.wealth || 40) + 3.4) * 10) / 10;
+    if (sim.society) sim.society.courtCasesResolved = (sim.society.courtCasesResolved || 0) + 1;
+    return;
+  }
+
+  if (act === 'draft_bill') {
+    c.cooldowns.debate = 28;
+    grantSkill(c, 'civic_leadership', 2.2);
+    draftAndVoteLaw(sim, c);
+    return;
+  }
+
+  if (act === 'found_startup') {
+    grantSkill(c, 'economics', 2.8);
+    foundCitizenStartup(sim, c);
+    return;
+  }
+
+  if (act === 'protest_plaza') {
+    c.cooldowns.debate = 18;
+    grantSkill(c, 'civic_leadership', 1.8);
+    c.dissent = Math.max(0, (c.dissent || 0) - 6);
+    updateMood(c, { dArousal: 0.14, dStress: -0.05 });
+    const nearby = sim.citizens.filter((o) => o.alive && o.id !== c.id && dist(c.x, c.z, o.x, o.z) < 8);
+    for (const o of nearby.slice(0, 4)) {
+      o.dissent = Math.min(100, (o.dissent || 0) + 3.5);
+    }
+    if (sim.rng.chance(0.38)) {
+      c.speech = {
+        key: 'sim.protestSpeech',
+        params: { name: c.givenName },
+        rawText: null,
+        kind: 'debate',
+        expiresTick: sim.tick + 16,
+      };
+      sim.recordSpeech?.(c, c.speech);
+      sim.logChronicle('debate', 'sim.protestLog', {
+        name: c.name,
+        unrest: String(Math.round(sim.society?.unrest ?? 12)),
+      });
+    }
+    return;
+  }
+
+  if (act === 'statistical_audit') {
+    c.cooldowns.research = 10;
+    runChangepointAudit(sim, c);
+    maybeProposeExperiment(sim, c);
+    maybeStartPerturbationTest(sim, c);
+    return;
+  }
+
+  if (act === 'raise_inquiry') {
+    c.cooldowns.research = 12;
+    proposeInquiry(sim, c);
+    return;
+  }
+
+  if (act === 'solve_inquiry') {
+    c.cooldowns.research = 6;
+    const res = contributeToInquiry(sim, c, c.targetRef);
+    if (!res) {
+      const open = getOpenInquiries(sim);
+      if (open.length > 0) contributeToInquiry(sim, c, open[0].id);
+      else if (!maybeRefuteInquiry(sim, c)) proposeInquiry(sim, c);
+    }
+    return;
+  }
+
+  if (act === 'self_learn') {
+    c.cooldowns.research = 5;
+    const domains = ['philosophical', 'psychological', 'scientific', 'moral'];
+    const dom = domains[sim.rng.int(0, domains.length - 1)];
+    const fiscalDrag = 1 - Math.min(0.3, (sim.society?.fiscalStress || 0) * 0.3);
+    const leveled = evolveCitizen(sim, c, 7.2 * fiscalDrag, dom);
+    c.needs.curiosity = Math.min(100, c.needs.curiosity + 14);
+    c.epistemic.worldUnderstanding = Math.min(100, Math.round((c.epistemic.worldUnderstanding + 1.4 * fiscalDrag) * 10) / 10);
+    // Cross-domain tech adoption from archive or peers
+    const unknownDiscovered = Object.entries(sim.techState || {})
+      .find(([tid, st]) => st.discovered && !c.knownTechs.includes(tid));
+    if (unknownDiscovered) {
+      c.knownTechs.push(unknownDiscovered[0]);
+    }
+    if (leveled) {
+      sim.logChronicle('discovery', 'sim.selfLearnGain', {
+        name: c.name,
+        level: c.evolutionLevel,
+        iq: Math.round(c.iq || 160),
+      });
+    }
     return;
   }
 
   if (act === 'forage' || act === 'gather_wood' || act === 'gather_stone' || act === 'gather_ore') {
     const res = sim.world.resources.find((r) => r.id === c.targetRef);
     if (res && res.amount > 0) {
-      const skillName = res.type === 'stone' ? 'masonry' : res.type === 'ore' ? 'engineering' : 'foraging';
-      const yieldAmt = Math.min(
-        res.amount,
-        Math.round((4 + c.skills[skillName] * 0.08) * toolMult * metalMult * (res.type === 'food' ? foodDecree : 1))
-      );
+      const yieldAmt = Math.min(res.amount, 7);
       res.amount = Math.max(0, res.amount - yieldAmt);
       if (res.type === 'food') {
         sim.world.stockpile.food += yieldAmt;
         c.needs.hunger = Math.max(0, c.needs.hunger - 14);
-        c.carriedItem = null;
       } else {
         sim.world.stockpile[res.type] += Math.floor(yieldAmt * 0.55);
         c.inventory[res.type] = (c.inventory[res.type] || 0) + Math.ceil(yieldAmt * 0.45);
         c.carriedItem = res.type;
       }
-      grantSkill(c, skillName, 1.3);
-      updateMood(c, { dValence: 0.03 });
     }
-    return;
-  }
-
-  if (act === 'farm') {
-    const yieldAmt = Math.round((8 + c.skills.farming * 0.14) * millMult * foodDecree);
-    sim.world.stockpile.food += yieldAmt;
-    c.needs.hunger = Math.max(0, c.needs.hunger - 12);
-    grantSkill(c, 'farming', 1.8);
-    updateMood(c, { dValence: 0.05 });
     return;
   }
 
@@ -504,7 +724,6 @@ export function completeTaskAction(sim, c) {
         if (b.stage === 'blueprint' && getBuildingProgress(b) > 0.12) {
           b.stage = 'scaffolding';
         }
-        grantSkill(c, 'masonry', 0.9);
       }
     }
     c.carriedItem = null;
@@ -514,33 +733,19 @@ export function completeTaskAction(sim, c) {
   if (act === 'build') {
     const b = sim.buildings.find((item) => item.id === c.targetRef);
     if (b && b.stage !== 'complete') {
-      const work = (4.2 + c.skills.masonry * 0.11 + c.traits.diligence * 2.5) * toolMult;
+      const work = 5.5 + (c.skills?.engineering || 15) * 0.12;
       b.buildWork += work;
       if (b.stage === 'blueprint') b.stage = 'scaffolding';
-      grantSkill(c, 'masonry', 1.9);
-      grantSkill(c, 'craft', 0.8);
+      grantSkill(c, 'engineering', 1.8);
       if (b.buildWork >= b.buildWorkRequired && !getNeededMaterialForBlueprint(b)) {
         b.buildWork = b.buildWorkRequired;
         b.stage = 'complete';
         b.completedTick = sim.tick;
         b.upgradeTier = Math.max(b.upgradeTier, sim.era);
-        updateMood(c, { dValence: 0.18, dAwe: 0.06, dStress: -0.08 });
+        updateMood(c, { dValence: 0.18, dAwe: 0.08 });
         sim.logChronicle('build', 'sim.buildComplete', { buildingKey: b.type });
-        addMemory(c, {
-          tick: sim.tick,
-          year: sim.world.year,
-          day: sim.world.day,
-          type: 'build',
-          importance: 0.72,
-          tags: ['build', b.type],
-          valence: 0.45,
-          key: 'sim.buildComplete',
-          params: { buildingKey: b.type },
-        });
-        if (sim.rng.chance(0.22)) coinMeme(sim, c, 'build');
-        if (checkEraAdvancement(sim)) {
-          sim.onEraAdvanced();
-        }
+        if (sim.rng.chance(0.25)) coinMeme(sim, c, 'build');
+        if (checkEraAdvancement(sim)) sim.onEraAdvanced();
       }
     }
     c.carriedItem = null;
@@ -553,52 +758,23 @@ export function completeTaskAction(sim, c) {
     return;
   }
 
-  if (act === 'mentor_youth') {
-    c.cooldowns.talk = 10;
-    const target = sim.citizens.find((o) => o.alive && o.id === c.targetRef);
-    if (target) {
-      const teachable = c.knownTechs.find((tid) => !target.knownTechs.includes(tid) && TECH_MAP[tid]);
-      if (teachable) {
-        target.knownTechs.push(teachable);
-        grantSkill(target, TECH_MAP[teachable].requiredSkill, 2.8);
-        grantSkill(c, 'rhetoric', 1.4);
-        updateRelationship(c, target, 8, 8, 'mentor');
-        updateRelationship(target, c, 10, 11);
-        updateMood(c, { dValence: 0.12 });
-        const params = { a: c.givenName, b: target.givenName, techKey: teachable };
-        addMemory(target, { tick: sim.tick, year: sim.world.year, day: sim.world.day, type: 'social', importance: 0.72, tags: ['mentor', 'tech'], valence: 0.4, key: 'sim.convTeach', params });
-        c.speech = { key: 'sim.convTeach', params, rawText: null, kind: 'social', expiresTick: sim.tick + 12 };
-        sim.logChronicle('social', 'sim.convTeach', params);
-      }
-      spreadMeme(sim, c, target);
-      propagateSocialBelief(sim, c, target, 0.28);
-    }
-    return;
-  }
-
   if (act === 'stargaze') {
     c.needs.curiosity = Math.min(100, c.needs.curiosity + 18);
-    updateMood(c, { dAwe: 0.12, dValence: 0.08, dStress: -0.06 });
-    grantSkill(c, 'scholarship', 1.1);
-    if (sim.era >= 2 && sim.rng.chance(0.14)) {
-      coinMeme(sim, c, 'research');
-    }
+    updateMood(c, { dAwe: 0.12, dValence: 0.06 });
     return;
   }
 
   if (act === 'research') {
-    c.cooldowns.research = 9;
+    c.cooldowns.research = 8;
     const ready = getDiscoverableTechs(sim);
     const tech = ready.find((item) => item.id === c.targetRef) || ready[0];
     if (!tech) return;
-    grantSkill(c, tech.requiredSkill, 3.2);
-    grantSkill(c, 'scholarship', 2.4);
-    if (tech.era >= 4) grantSkill(c, 'engineering', 2.6);
-    c.epistemic.worldUnderstanding = Math.min(100, Math.round((c.epistemic.worldUnderstanding + 2.5) * 10) / 10);
+    grantSkill(c, tech.requiredSkill, 3.0);
+    grantSkill(c, 'ai_science', 2.2);
+    c.epistemic.worldUnderstanding = Math.min(100, Math.round((c.epistemic.worldUnderstanding + 2.8) * 10) / 10);
 
-    const hasLib = sim.buildings.some((b) => b.stage === 'complete' && b.type === 'library');
-    const bonus = ((hasLib ? 0.14 : 0) + (c.skills[tech.requiredSkill] >= tech.minSkill ? 0.25 : 0.08) + c.traits.creativity * 0.18 + c.traits.curiosity * 0.16) * getDecreeBonus(sim, 'research');
-    const progressGain = bonus / tech.difficulty;
+    const iqFactor = Math.max(0.8, (c.iq || 135) / 120);
+    const progressGain = ((0.22 + c.traits.creativity * 0.18 + c.traits.curiosity * 0.18) * iqFactor) / tech.difficulty;
     sim.techProgress[tech.id] = (sim.techProgress[tech.id] || 0) + progressGain;
 
     if (sim.techProgress[tech.id] >= 1.0 && !sim.techState[tech.id].discovered) {
@@ -608,7 +784,7 @@ export function completeTaskAction(sim, c) {
         inventorName: c.name,
         year: sim.world.year,
         day: sim.world.day,
-        archived: hasLib,
+        archived: true,
       };
       if (!c.knownTechs.includes(tech.id)) c.knownTechs.push(tech.id);
       updateMood(c, { dValence: 0.28, dAwe: 0.18, dArousal: 0.2 });
@@ -632,50 +808,45 @@ export function completeTaskAction(sim, c) {
         expiresTick: sim.tick + 16,
       };
 
-      if (hasLib || sim.era >= 3) {
-        const treatise = {
-          id: `trt_${sim.nextTreatiseId++}`,
-          authorId: c.id,
-          authorName: c.name,
-          faction: c.epistemic.faction,
-          year: sim.world.year,
-          day: sim.world.day,
-          tick: sim.tick,
-          kind: 'tech',
-          citations: sim.archive.slice(0, 1).map((tr) => tr.id),
-          citedByCount: 0,
-          titleKey: 'sim.treatises.archiveTitle',
-          bodyKey: 'sim.treatises.archiveBody',
-          params: {
-            author: c.name,
-            gen: c.generation,
-            techKey: tech.id,
-            era: tech.era,
-          },
-          rawTitle: null,
-          rawBody: null,
-        };
-        if (treatise.citations.length > 0 && sim.archive[0]) {
-          sim.archive[0].citedByCount = (sim.archive[0].citedByCount || 0) + 1;
-        }
-        sim.archive.unshift(treatise);
-        if (sim.archive.length > 60) sim.archive.length = 60;
-        sim.techState[tech.id].archived = true;
-        c.treatisesAuthored = (c.treatisesAuthored || 0) + 1;
+      const treatise = {
+        id: `trt_${sim.nextTreatiseId++}`,
+        authorId: c.id,
+        authorName: c.name,
+        faction: c.epistemic.faction,
+        year: sim.world.year,
+        day: sim.world.day,
+        tick: sim.tick,
+        kind: 'tech',
+        citations: sim.archive.slice(0, 1).map((tr) => tr.id),
+        citedByCount: 0,
+        titleKey: 'sim.treatises.archiveTitle',
+        bodyKey: 'sim.treatises.archiveBody',
+        params: {
+          author: c.name,
+          gen: c.generation,
+          techKey: tech.id,
+          era: tech.era,
+        },
+        rawTitle: null,
+        rawBody: null,
+      };
+      if (treatise.citations.length > 0 && sim.archive[0]) {
+        sim.archive[0].citedByCount = (sim.archive[0].citedByCount || 0) + 1;
       }
+      sim.archive.unshift(treatise);
+      if (sim.archive.length > 60) sim.archive.length = 60;
+      c.treatisesAuthored = (c.treatisesAuthored || 0) + 1;
 
-      if (sim.rng.chance(0.42)) coinMeme(sim, c, 'tech');
+      if (sim.rng.chance(0.45)) coinMeme(sim, c, 'tech');
       sim.enqueueLlmEvent('invention', c, { techId: tech.id });
       sim.onDiscovery(tech, c);
-      if (checkEraAdvancement(sim)) {
-        sim.onEraAdvanced();
-      }
+      if (checkEraAdvancement(sim)) sim.onEraAdvanced();
     }
     return;
   }
 
   if (act === 'explore_edge') {
-    c.cooldowns.edge = 40;
+    c.cooldowns.edge = 38;
     if (isNearWorldBoundary(c.x, c.z)) {
       c.epistemic.edgeReached = true;
       const recorded = recordAnomaly(sim, c, 'world_boundary', { x: c.x, z: c.z });
@@ -710,36 +881,12 @@ export function completeTaskAction(sim, c) {
     return;
   }
 
-  if (act === 'experiment_measure') {
-    c.epistemic.lastMeasureTick = sim.tick;
-    const b = sim.buildings.find((item) => item.id === c.targetRef);
-    const bKey = b ? b.type : 'observatory';
-    const ok = recordAnomaly(sim, c, 'quantized_constants', {
-      x: c.x,
-      z: c.z,
-      params: { buildingKey: bKey },
-    });
-    if (ok) {
-      grantSkill(c, 'scholarship', 3.0);
-      grantSkill(c, 'engineering', 2.0);
-      sim.logChronicle('anomaly', 'sim.quantizedFinding', {
-        name: c.name,
-        buildingKey: bKey,
-      });
-      maybeProposeExperiment(sim, c);
-      sim.enqueueLlmEvent('anomaly_analysis', c, { anomalyType: 'quantized_constants' });
-    }
-    return;
-  }
-
   if (act === 'debate_plaza') {
-    c.cooldowns.debate = 22;
+    c.cooldowns.debate = 20;
     c.needs.social = Math.min(100, c.needs.social + 20);
-    grantSkill(c, 'rhetoric', 2.4);
+    grantSkill(c, 'civic_leadership', 2.2);
     const faction = c.epistemic.faction === 'none' ? 'empiricist' : c.epistemic.faction;
-    const listeners = sim.citizens.filter(
-      (o) => o.alive && o.id !== c.id && dist(c.x, c.z, o.x, o.z) < 8.5
-    );
+    const listeners = sim.citizens.filter((o) => o.alive && o.id !== c.id && dist(c.x, c.z, o.x, o.z) < 8.5);
     if (listeners.length > 0) {
       const target = listeners[0];
       for (const l of listeners.slice(0, 4)) {
@@ -778,19 +925,23 @@ export function performPeerConversation(sim, a, b) {
   b.cooldowns.talk = sim.rng.range(10, 18);
   a.needs.social = Math.min(100, a.needs.social + 16);
   b.needs.social = Math.min(100, b.needs.social + 16);
-  grantSkill(a, 'rhetoric', 0.6);
-  grantSkill(b, 'rhetoric', 0.6);
+  grantSkill(a, 'civic_leadership', 0.6);
+  grantSkill(b, 'civic_leadership', 0.6);
   updateMood(a, { dValence: 0.04, dStress: -0.03 });
   updateMood(b, { dValence: 0.04, dStress: -0.03 });
+  evolveCitizen(sim, a, 3);
+  evolveCitizen(sim, b, 3);
 
-  // 1. Cultural meme diffusion
+  const openInqs = getOpenInquiries(sim);
+  if (openInqs.length > 0 && sim.rng.chance(0.32)) {
+    contributeToInquiry(sim, a, openInqs[0].id);
+  }
+
   const sharedMeme = spreadMeme(sim, a, b) || spreadMeme(sim, b, a);
 
-  // 2. Tech teaching opportunity
   const teachable = a.knownTechs.find((tid) => !b.knownTechs.includes(tid) && TECH_MAP[tid]);
   if (teachable) {
-    const learnBoost = b.age < 24 ? 1.4 : 1.0;
-    if (sim.rng.chance(0.75 * learnBoost)) {
+    if (sim.rng.chance(0.75)) {
       b.knownTechs.push(teachable);
       grantSkill(b, TECH_MAP[teachable].requiredSkill, 2.5);
       updateRelationship(a, b, 6, 6, 'mentor');
@@ -804,20 +955,6 @@ export function performPeerConversation(sim, a, b) {
     }
   }
 
-  // 3. Peer barter if inventories complement each other
-  const barterRes = ['wood', 'stone', 'ore'].find((k) => (a.inventory[k] || 0) >= 3 && (b.inventory[k] || 0) === 0);
-  if (barterRes && sim.techState?.barter_trade?.discovered && sim.rng.chance(0.45)) {
-    a.inventory[barterRes] -= 2;
-    b.inventory[barterRes] = (b.inventory[barterRes] || 0) + 2;
-    updateRelationship(a, b, 5, 5);
-    updateRelationship(b, a, 5, 5);
-    const params = { a: a.givenName, b: b.givenName, resKey: barterRes };
-    a.speech = { key: 'sim.convBarter', params, rawText: null, kind: 'social', expiresTick: sim.tick + 10 };
-    sim.logChronicle('social', 'sim.convBarter', params);
-    return;
-  }
-
-  // 4. Debate + trust-weighted Bayesian testimony
   if ((a.epistemic.anomalyCount > 0 || b.epistemic.anomalyCount > 0) && sim.rng.chance(0.48)) {
     const f1 = a.epistemic.faction === 'none' ? 'traditionalist' : a.epistemic.faction;
     const f2 = b.epistemic.faction === 'none' ? 'traditionalist' : b.epistemic.faction;
@@ -826,14 +963,11 @@ export function performPeerConversation(sim, a, b) {
     propagateSocialBelief(sim, b, a, 0.16);
     updateRelationship(a, b, f1 === f2 ? 5 : -2, 2);
     updateRelationship(b, a, f1 === f2 ? 5 : -2, 2);
-    addMemory(a, { tick: sim.tick, year: sim.world.year, day: sim.world.day, type: 'debate', importance: 0.65, tags: ['debate', f1], valence: f1 === f2 ? 0.2 : -0.1, key: 'sim.convDebate', params });
-    addMemory(b, { tick: sim.tick, year: sim.world.year, day: sim.world.day, type: 'debate', importance: 0.65, tags: ['debate', f2], valence: f1 === f2 ? 0.2 : -0.1, key: 'sim.convDebate', params });
     a.speech = { key: 'sim.convDebate', params, rawText: null, kind: 'debate', expiresTick: sim.tick + 14 };
     sim.logChronicle('debate', 'sim.convDebate', params);
     return;
   }
 
-  // 5. Announce cultural meme spread
   if (sharedMeme) {
     const params = {
       a: a.givenName,
@@ -844,29 +978,7 @@ export function performPeerConversation(sim, a, b) {
     updateRelationship(a, b, 4, 4);
     updateRelationship(b, a, 4, 4);
     a.speech = { key: 'sim.convMeme', params, rawText: null, kind: 'social', expiresTick: sim.tick + 11 };
-    return;
-  }
-
-  // 6. Build coordination or resource sharing
-  const activeBuild = sim.buildings.find((item) => item.stage !== 'complete');
-  if (activeBuild && sim.rng.chance(0.45)) {
-    const params = { a: a.givenName, b: b.givenName, buildingKey: activeBuild.type };
-    updateRelationship(a, b, 4, 4);
-    updateRelationship(b, a, 4, 4);
-    addMemory(a, { tick: sim.tick, year: sim.world.year, day: sim.world.day, type: 'social', importance: 0.35, tags: ['build'], key: 'sim.convBuild', params });
-    addMemory(b, { tick: sim.tick, year: sim.world.year, day: sim.world.day, type: 'social', importance: 0.35, tags: ['build'], key: 'sim.convBuild', params });
-    a.speech = { key: 'sim.convBuild', params, rawText: null, kind: 'social', expiresTick: sim.tick + 10 };
-    return;
-  }
-
-  const res = sim.world.resources.find((r) => r.amount > 15);
-  if (res) {
-    const params = { a: a.givenName, b: b.givenName, resKey: res.type, x: Math.round(res.x), z: Math.round(res.z) };
-    updateRelationship(a, b, 3, 3);
-    updateRelationship(b, a, 3, 3);
-    addMemory(a, { tick: sim.tick, year: sim.world.year, day: sim.world.day, type: 'social', importance: 0.25, tags: ['resource', res.type], key: 'sim.convResource', params });
-    addMemory(b, { tick: sim.tick, year: sim.world.year, day: sim.world.day, type: 'social', importance: 0.25, tags: ['resource', res.type], key: 'sim.convResource', params });
-    a.speech = { key: 'sim.convResource', params, rawText: null, kind: 'social', expiresTick: sim.tick + 10 };
+    sim.recordSpeech?.(a, a.speech);
   }
 }
 
@@ -877,7 +989,7 @@ export function performReflection(sim, c) {
   if (c.epistemic.simulationSuspicion >= 35 || c.epistemic.anomalyCount >= 2) {
     key = 'sim.reflectionAwakening';
     params = { n: c.epistemic.anomalyCount };
-  } else if (c.traits.curiosity > 0.58 || c.skills.scholarship > 20) {
+  } else if ((c.iq || 130) >= 150 || c.traits.curiosity > 0.6) {
     key = 'sim.reflectionCurious';
   }
   c.reflection = {
@@ -889,35 +1001,40 @@ export function performReflection(sim, c) {
     rawText: null,
   };
   evaluateFaction(c);
-
-  // Subtle reflection mood stabilization
+  evolveCitizen(sim, c, 2.0);
   updateMood(c, { dStress: -0.04, dValence: c.health > 75 ? 0.02 : -0.02 });
 
-  // Periodically coin a cultural meme or propose a formal scientific experiment
-  if (sim.rng.chance(0.16) && c.traits.creativity > 0.52) {
+  if (sim.rng.chance(0.18) && c.traits.creativity > 0.52) {
     const trig = sim.world.season === 'winter' ? 'winter' : c.epistemic.anomalyCount > 0 ? 'anomaly' : 'social';
     coinMeme(sim, c, trig);
   }
   if (sim.rng.chance(0.28)) {
-    maybeProposeExperiment(sim, c);
+    maybeRefuteInquiry(sim, c);
   }
-
-  if (sim.era >= 3 || c.epistemic.simulationSuspicion >= 35) {
-    sim.enqueueLlmEvent('reflection', c, {});
+  if (sim.rng.chance(0.24) && getOpenInquiries(sim).length < 4) {
+    proposeInquiry(sim, c);
+  }
+  if (sim.rng.chance(0.26)) maybeProposeExperiment(sim, c);
+  // Inflection-point LLM routing: only Tier 4-5 thinkers or strongly awakened citizens
+  if ((c.evolutionLevel || 1) >= 4 || c.epistemic.simulationSuspicion >= 60) {
+    sim.enqueueLlmEvent('reflection', c, { highUrgency: false });
   }
 }
 
-export function composeLocalDirectReply(sim, c, message, isWhisper = false) {
+export function composeLocalDirectReply(sim, c, message, isWhisper = false, refused = false) {
   const s = c.epistemic.simulationSuspicion;
   const anomalies = c.epistemic.anomalyCount;
   const snippet = String(message || '').trim().slice(0, 80);
+  const soc = sim.society || {};
+
+  if (refused) {
+    return `${t('sim.chatFreeWillRefusal')} (${t('lab.iq')} ${c.iq || 140}, ${t(`ideologies.${c.ideology || 'social_democrat'}`)})`;
+  }
 
   let poolKey = 'sim.chatGrounded';
-  if (s >= 42 || anomalies >= 3) {
-    poolKey = 'sim.chatAwakened';
-  } else if (s >= 18 || anomalies >= 1 || isWhisper) {
-    poolKey = 'sim.chatModerate';
-  }
+  if (s >= 42 || anomalies >= 3) poolKey = 'sim.chatAwakened';
+  else if (s >= 18 || anomalies >= 1 || isWhisper) poolKey = 'sim.chatModerate';
+
   const pool = tRaw(poolKey);
   const template = Array.isArray(pool) && pool.length > 0
     ? pool[sim.rng.int(0, pool.length - 1)]
@@ -928,28 +1045,44 @@ export function composeLocalDirectReply(sim, c, message, isWhisper = false) {
     .replace(/\{anomalies\}/g, String(anomalies))
     .replace(/\{pct\}/g, String(Math.round(s)));
 
-  // Context suffix using season, ambition, active decree, or top retrieved memory
-  const seasonTxt = t(`seasons.${sim.world.season || 'spring'}`);
-  const ambitionTxt = t(`ambitions.${c.ambition || 'master_craft'}`);
-  const extraParts = [t('sim.chatContextSeason', { season: seasonTxt, temp: Math.round(sim.world.temperature ?? 16), ambition: ambitionTxt })];
+  const ctx = t('sim.chatModernContext', {
+    iq: String(c.iq || 140),
+    ideology: t(`ideologies.${c.ideology || 'social_democrat'}`),
+    gdp: String(Math.round(soc.gdp ?? 100)),
+    gini: String(soc.gini ?? 0.34),
+    co2: String(Math.round(soc.co2Ppm ?? 425)),
+    season: t(`seasons.${sim.world.season || 'spring'}`),
+    temp: String(Math.round(sim.world.temperature ?? 16)),
+  });
 
-  const topMem = retrieveRelevantMemories(c, sim.tick, ['anomaly', 'discovery'], 1)[0];
-  if (topMem && (s >= 18 || anomalies >= 1)) {
-    const decreeId = sim.culture?.activeDecree?.id;
-    if (decreeId) {
-      extraParts.push(t('sim.chatContextDecree', { decree: t(`decrees.${decreeId}.name`) }));
-    }
+  const openInq = getOpenInquiries(sim)[0];
+  let inquiryCtx = '';
+  const lower = snippet.toLowerCase();
+  const asksBigQ = /(philo|moral|ethiq|éthiq|psych|conscien|sens|meaning|libre|free will|scien|climat|ia|ai|justice|vérit|truth|question|créat|evol|évol)/.test(lower);
+  if (openInq && (asksBigQ || c.activeQuestionId === openInq.id || sim.rng.chance(0.5))) {
+    inquiryCtx = ' ' + t('sim.chatInquiryContext', {
+      level: String(c.evolutionLevel || 1),
+      stage: t(`evolution.${c.evolutionLevel || 1}`),
+      inquiry: t(`inquiries.items.${openInq.catalogId}.title`),
+      domain: t(`inquiries.domains.${openInq.domain}`),
+      solved: String(c.problemsSolved || 0),
+    });
   }
 
-  const lower = snippet.toLowerCase();
-  const asksSim = /(observ|simulat|architect|monde|world|mur|wall|code|temps|time|créat|creator|dieux?|god)/.test(lower);
+  // Free-will autonomous pushback if high autonomy/dissent
+  let pushback = '';
+  if (((c.values?.autonomy || 0.5) > 0.68 || (c.dissent || 0) > 30) && (isWhisper || asksBigQ)) {
+    pushback = ' ' + t('sim.chatFreeWillRefusal');
+  }
+
+  const asksSim = /(observ|simulat|architect|monde|world|mur|wall|code|temps|time|créat|creator|dieux?|god|param)/.test(lower);
   if (asksSim && snippet.length > 0) {
     const suffix = t('sim.chatAnalyzeReply', {
       snippet,
       pct: Math.round(Math.min(99.9, s + (isWhisper ? 6 : 2))),
     });
-    return `${formatted} ${suffix} ${extraParts.join(' ')}`;
+    return `${formatted} ${suffix} ${ctx}${inquiryCtx}${pushback}`;
   }
 
-  return `${formatted} ${extraParts.join(' ')}`;
+  return `${formatted} ${ctx}${inquiryCtx}${pushback}`;
 }

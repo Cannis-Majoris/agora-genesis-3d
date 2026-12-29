@@ -1,130 +1,152 @@
 import { getElevation, isInRiver, WORLD_HALF } from './world.js';
 
 export const BUILDING_DEFS = {
-  campfire: {
+  // Contemporary 2026+ Metropolis Buildings
+  apartment: {
     era: 1,
-    maxCount: 2,
-    radius: 1.6,
-    cost: { wood: 10, stone: 4 },
-    buildWork: 10,
-    requiresTech: null,
-  },
-  shelter: {
-    era: 1,
-    maxCount: 4,
-    radius: 2.2,
-    cost: { wood: 14, stone: 4 },
-    buildWork: 14,
-    requiresTech: null,
-  },
-  farm: {
-    era: 2,
-    maxCount: 4,
-    radius: 3.1,
-    cost: { wood: 12, stone: 4 },
-    buildWork: 16,
-    requiresTech: 'agriculture',
-  },
-  granary: {
-    era: 2,
-    maxCount: 2,
-    radius: 2.3,
-    cost: { wood: 18, stone: 10 },
-    buildWork: 20,
-    requiresTech: 'granary_storage',
-  },
-  house: {
-    era: 2,
     maxCount: 5,
-    radius: 2.3,
-    cost: { wood: 22, stone: 8 },
-    buildWork: 22,
-    requiresTech: 'timber_carpentry',
-  },
-  road: {
-    era: 3,
-    maxCount: 2,
-    radius: 2.6,
-    cost: { stone: 14, wood: 4 },
-    buildWork: 14,
-    requiresTech: 'masonry_roads',
-  },
-  workshop: {
-    era: 3,
-    maxCount: 2,
     radius: 2.5,
-    cost: { wood: 20, stone: 16 },
+    cost: { wood: 10, stone: 18, ore: 8 },
+    buildWork: 20,
+    requiresTech: null,
+  },
+  parliament: {
+    era: 1,
+    maxCount: 1,
+    radius: 3.4,
+    cost: { stone: 28, ore: 14, wood: 10 },
+    buildWork: 28,
+    requiresTech: null,
+  },
+  university: {
+    era: 1,
+    maxCount: 2,
+    radius: 3.2,
+    cost: { stone: 24, ore: 12, wood: 12 },
+    buildWork: 26,
+    requiresTech: null,
+  },
+  hospital: {
+    era: 1,
+    maxCount: 1,
+    radius: 3.0,
+    cost: { stone: 22, ore: 16, wood: 10 },
+    buildWork: 26,
+    requiresTech: null,
+  },
+  exchange: {
+    era: 1,
+    maxCount: 1,
+    radius: 2.8,
+    cost: { stone: 22, ore: 20, wood: 8 },
+    buildWork: 26,
+    requiresTech: null,
+  },
+  datacenter: {
+    era: 1,
+    maxCount: 2,
+    radius: 2.9,
+    cost: { stone: 20, ore: 26, wood: 6 },
+    buildWork: 28,
+    requiresTech: null,
+  },
+  media_hub: {
+    era: 1,
+    maxCount: 1,
+    radius: 2.6,
+    cost: { stone: 18, ore: 18, wood: 8 },
     buildWork: 24,
-    requiresTech: 'masonry_roads',
+    requiresTech: null,
+  },
+  solar_grid: {
+    era: 1,
+    maxCount: 3,
+    radius: 2.8,
+    cost: { stone: 10, ore: 18, wood: 4 },
+    buildWork: 18,
+    requiresTech: null,
+  },
+  avenue: {
+    era: 1,
+    maxCount: 3,
+    radius: 2.4,
+    cost: { stone: 12, ore: 4, wood: 2 },
+    buildWork: 12,
+    requiresTech: null,
   },
   plaza: {
-    era: 3,
+    era: 1,
     maxCount: 1,
     radius: 3.8,
     cost: { stone: 24, wood: 10 },
     buildWork: 26,
-    requiresTech: 'civic_council',
+    requiresTech: null,
   },
-  library: {
-    era: 3,
+  climate_lab: {
+    era: 2,
     maxCount: 1,
     radius: 3.0,
-    cost: { wood: 22, stone: 24 },
-    buildWork: 30,
-    requiresTech: 'writing_system',
+    cost: { stone: 22, ore: 22, wood: 8 },
+    buildWork: 28,
+    requiresTech: 'carbon_capture',
   },
-  mill: {
-    era: 4,
-    maxCount: 2,
-    radius: 2.7,
-    cost: { wood: 26, stone: 20, ore: 8 },
-    buildWork: 32,
-    requiresTech: 'water_wind_power',
+  fusion_plant: {
+    era: 3,
+    maxCount: 1,
+    radius: 3.3,
+    cost: { stone: 30, ore: 30, wood: 8 },
+    buildWork: 34,
+    requiresTech: 'compact_fusion',
   },
   observatory: {
     era: 4,
     maxCount: 1,
     radius: 3.2,
-    cost: { stone: 30, wood: 18, ore: 14 },
-    buildWork: 36,
-    requiresTech: 'scientific_method',
-  },
-  power_station: {
-    era: 5,
-    maxCount: 1,
-    radius: 3.1,
-    cost: { stone: 28, wood: 16, ore: 20 },
-    buildWork: 38,
-    requiresTech: 'electric_grid',
+    cost: { stone: 30, wood: 14, ore: 20 },
+    buildWork: 34,
+    requiresTech: 'deep_telemetry',
   },
   telemetry_tower: {
     era: 5,
     maxCount: 1,
     radius: 2.5,
-    cost: { stone: 22, ore: 24, wood: 10 },
-    buildWork: 40,
-    requiresTech: 'mechanical_computing',
+    cost: { stone: 22, ore: 26, wood: 8 },
+    buildWork: 38,
+    requiresTech: 'substrate_verification',
   },
+
+  // Legacy entries kept solely for v1/v2 save backward compatibility
+  campfire: { era: 1, maxCount: 0, radius: 1.6, cost: { wood: 10, stone: 4 }, buildWork: 10, requiresTech: null },
+  shelter: { era: 1, maxCount: 0, radius: 2.2, cost: { wood: 14, stone: 4 }, buildWork: 14, requiresTech: null },
+  farm: { era: 1, maxCount: 0, radius: 3.1, cost: { wood: 12, stone: 4 }, buildWork: 16, requiresTech: null },
+  granary: { era: 1, maxCount: 0, radius: 2.3, cost: { wood: 18, stone: 10 }, buildWork: 20, requiresTech: null },
+  house: { era: 1, maxCount: 0, radius: 2.3, cost: { wood: 22, stone: 8 }, buildWork: 22, requiresTech: null },
+  road: { era: 1, maxCount: 0, radius: 2.6, cost: { stone: 14, wood: 4 }, buildWork: 14, requiresTech: null },
+  workshop: { era: 1, maxCount: 0, radius: 2.5, cost: { wood: 20, stone: 16 }, buildWork: 24, requiresTech: null },
+  library: { era: 1, maxCount: 0, radius: 3.0, cost: { wood: 22, stone: 24 }, buildWork: 30, requiresTech: null },
+  mill: { era: 1, maxCount: 0, radius: 2.7, cost: { wood: 26, stone: 20, ore: 8 }, buildWork: 32, requiresTech: null },
+  power_station: { era: 1, maxCount: 0, radius: 3.1, cost: { stone: 28, wood: 16, ore: 20 }, buildWork: 38, requiresTech: null },
 };
 
 export const INITIAL_BLUEPRINT_SLOTS = {
-  campfire: [{ x: 4, z: 2 }, { x: 11, z: 12 }],
-  shelter: [{ x: 7, z: 6 }, { x: 10, z: 0 }, { x: 2, z: -3 }, { x: 8, z: -6 }],
-  farm: [{ x: -3, z: 11 }, { x: 1, z: 15 }, { x: -4, z: -9 }, { x: 3, z: -12 }],
-  granary: [{ x: 5, z: 8 }, { x: 13, z: -1 }],
-  house: [{ x: 13, z: 5 }, { x: 16, z: 9 }, { x: 15, z: -5 }, { x: 9, z: 16 }, { x: 19, z: 1 }],
-  road: [{ x: 6, z: 4 }, { x: 11, z: 2 }],
-  workshop: [{ x: 17, z: -10 }, { x: 20, z: 7 }],
-  plaza: [{ x: 8, z: 6 }],
-  library: [{ x: 12, z: -9 }],
-  mill: [{ x: -2, z: 2 }, { x: 22, z: -3 }],
-  observatory: [{ x: 21, z: -14 }],
-  power_station: [{ x: 25, z: 4 }],
-  telemetry_tower: [{ x: 24, z: -8 }],
+  plaza: [{ x: 6, z: 2 }],
+  parliament: [{ x: 6, z: -8 }],
+  university: [{ x: 16, z: -6 }, { x: 24, z: -12 }],
+  hospital: [{ x: -2, z: -10 }],
+  exchange: [{ x: 15, z: 4 }],
+  datacenter: [{ x: 22, z: 2 }, { x: 26, z: 10 }],
+  media_hub: [{ x: 12, z: 12 }],
+  solar_grid: [{ x: -24, z: 4 }, { x: -25, z: -6 }, { x: 28, z: -2 }],
+  apartment: [{ x: 4, z: 13 }, { x: -20, z: 12 }, { x: -2, z: 18 }, { x: 20, z: 14 }, { x: 12, z: -16 }],
+  avenue: [{ x: 1, z: 2 }, { x: 11, z: 2 }, { x: 6, z: -3 }],
+  climate_lab: [{ x: -22, z: -15 }],
+  fusion_plant: [{ x: 28, z: 16 }],
+  observatory: [{ x: 23, z: -19 }],
+  telemetry_tower: [{ x: -24, z: 20 }],
 };
 
 export function createBuilding(id, type, x, z, seed, preComplete = false) {
-  const def = BUILDING_DEFS[type];
+  const def = BUILDING_DEFS[type] || BUILDING_DEFS.apartment;
   const req = { ...def.cost };
   const del = {};
   for (const k of Object.keys(req)) {
@@ -169,11 +191,12 @@ export function getBuildingProgress(b) {
 export function findValidPlacement(type, existingBuildings, seed, rng) {
   const slots = INITIAL_BLUEPRINT_SLOTS[type] || [];
   const def = BUILDING_DEFS[type];
+  if (!def) return null;
   const isClear = (x, z) => {
     if (Math.abs(x) > WORLD_HALF - 5 || Math.abs(z) > WORLD_HALF - 5) return false;
-    if (isInRiver(x, z, def.radius + 0.6)) return false;
+    if (isInRiver(x, z, def.radius + 0.4)) return false;
     for (const b of existingBuildings) {
-      if (Math.hypot(b.x - x, b.z - z) < b.radius + def.radius + 0.8) return false;
+      if (Math.hypot(b.x - x, b.z - z) < b.radius + def.radius + 0.6) return false;
     }
     return true;
   };
@@ -182,7 +205,7 @@ export function findValidPlacement(type, existingBuildings, seed, rng) {
   }
   for (let i = 0; i < 40; i += 1) {
     const angle = rng.range(0, Math.PI * 2);
-    const dist = rng.range(6, 28);
+    const dist = rng.range(8, 30);
     const x = Math.round((8 + Math.cos(angle) * dist) * 2) / 2;
     const z = Math.round((2 + Math.sin(angle) * dist) * 2) / 2;
     if (isClear(x, z)) return { x, z };
@@ -199,35 +222,31 @@ export function chooseNextBlueprintType(sim) {
   if (activeBlueprints >= 3) return null;
 
   const priority = [
-    'shelter',
-    'campfire',
-    'farm',
-    'granary',
-    'house',
-    'road',
-    'workshop',
-    'library',
-    'plaza',
-    'mill',
+    'apartment',
+    'solar_grid',
+    'climate_lab',
+    'datacenter',
+    'university',
+    'fusion_plant',
     'observatory',
-    'power_station',
     'telemetry_tower',
+    'avenue',
   ];
 
+  const housingCapActive = Boolean(sim.society?.laws?.housing_cap_law);
   for (const type of priority) {
     const def = BUILDING_DEFS[type];
+    if (!def || def.maxCount <= 0) continue;
     if (def.era > sim.era + 1) continue;
     if (def.requiresTech && !sim.techState[def.requiresTech]?.discovered) continue;
-    const existing = counts[type] || 0;
-    const target = type === 'shelter'
-      ? Math.min(def.maxCount, Math.max(2, Math.ceil(sim.citizens.filter((c) => c.alive).length / 10)))
+    const effectiveMax = type === 'apartment' && housingCapActive
+      ? Math.min(3, def.maxCount)
       : def.maxCount;
-    if (existing < target) {
-      // Ensure essential first shelter & campfire before extras
-      if (type === 'shelter' && existing >= 2 && sim.era < 2) continue;
-      if (type === 'campfire' && existing >= 1 && sim.era < 2) continue;
-      if (type === 'farm' && existing >= 2 && sim.era < 3) continue;
-      if (type === 'house' && existing >= 2 && sim.era < 3) continue;
+    const existing = counts[type] || 0;
+    if (existing < effectiveMax) {
+      if (type === 'apartment' && housingCapActive && sim.rng?.chance(0.45)) {
+        continue;
+      }
       return type;
     }
   }

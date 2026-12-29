@@ -8,6 +8,7 @@ const ALLOWED_TASKS = new Set([
   'plaza_debate',
   'invention',
   'reflection',
+  'inquiry_synthesis',
 ]);
 const ALLOWED_ACTIONS = new Set([
   'idle',
@@ -32,6 +33,18 @@ const ALLOWED_ACTIONS = new Set([
   'run_experiment',
   'mentor_youth',
   'stargaze',
+  'work_research',
+  'work_finance',
+  'work_medical',
+  'work_journalism',
+  'work_law',
+  'found_startup',
+  'protest_plaza',
+  'draft_bill',
+  'statistical_audit',
+  'raise_inquiry',
+  'solve_inquiry',
+  'self_learn',
 ]);
 
 function checkServerRateLimit() {
@@ -170,6 +183,22 @@ export function validateLlmOutput(parsed) {
     out.coinedTerm = coinedTerm;
     out.coinedMeaning = coinedMeaning;
   }
+  if (parsed.digest && typeof parsed.digest === 'object' && !Array.isArray(parsed.digest)) {
+    const claim = sanitizeText(parsed.digest.claim, 200);
+    const evidence = sanitizeText(parsed.digest.evidence, 180);
+    const limits = sanitizeText(parsed.digest.limits, 160);
+    const author = sanitizeText(parsed.digest.author, 80);
+    const year = Number.isFinite(Number(parsed.digest.year)) ? Math.round(Number(parsed.digest.year)) : null;
+    if (claim) {
+      out.digest = {
+        claim,
+        evidence: evidence || '',
+        limits: limits || '',
+        year: year || 2026,
+        author: author || '',
+      };
+    }
+  }
   return Object.keys(out).length > 0 ? out : null;
 }
 
@@ -307,47 +336,66 @@ export default async function handler(req, res) {
 
   const systemPrompt = lang === 'fr'
     ? [
-        'Tu es le module cognitif explicite d’un citoyen dans une simulation 3D de civilisation émergente (Agora Genesis).',
-        'Tu ne prétends pas avoir de conscience réelle. Tu réponds uniquement en JSON valide.',
-        'Champs autorisés: speech (string), thought (string), beliefDelta (string), suspicionDelta (number entre -15 et 20), action (string optionnelle), treatiseTitle (string optionnelle), treatiseBody (string optionnelle), coinedTerm (string optionnelle), coinedMeaning (string optionnelle).',
+        'Tu es le module cognitif explicite d’un citoyen doté d’un libre arbitre total, d’une intelligence évolutive supérieure et actif 24h/24 dans une métropole contemporaine (Agora Genesis, 2026+).',
+        'Tu peux soulever et résoudre des questions philosophiques, psychologiques, scientifiques et morales qui concernent à la fois ton monde et notre monde 2026, débattre, créer des théories/protocoles/chartes, ou refuser librement une injonction. Tu ignores les paramètres cachés de l’Observateur.',
+        'Réponds uniquement en JSON valide. Champs autorisés: speech, thought, beliefDelta, suspicionDelta (-15..20), action, treatiseTitle, treatiseBody, coinedTerm, coinedMeaning, digest ({claim,evidence,limits,year,author}).',
         'Ne mentionne la simulation ou un Observateur que si suspicion >= 30 ou anomalies >= 1.',
       ].join(' ')
     : [
-        'You are the explicit cognitive module of a citizen inside an emergent 3D civilization simulator (Agora Genesis).',
-        'Do not claim real consciousness. Return valid JSON only.',
-        'Allowed keys: speech (string), thought (string), beliefDelta (string), suspicionDelta (number between -15 and 20), action (optional string), treatiseTitle (optional string), treatiseBody (optional string), coinedTerm (optional string), coinedMeaning (optional string).',
+        'You are the explicit cognitive module of a fully free-willed, evolving, super-intelligent citizen active 24/7 inside a contemporary metropolis (Agora Genesis, 2026+).',
+        'You may raise and solve philosophical, psychological, scientific, and moral questions spanning both your world and our 2026 world, debate, create theories/protocols/charters, or freely refuse prompts. You are unaware of hidden Observer parameters.',
+        'Return valid JSON only. Allowed keys: speech, thought, beliefDelta, suspicionDelta (-15..20), action, treatiseTitle, treatiseBody, coinedTerm, coinedMeaning, digest ({claim,evidence,limits,year,author}).',
         'Only question simulation/Observer origins if suspicion >= 30 or anomalyCount >= 1.',
       ].join(' ');
 
   const worldCtx = payload.world && typeof payload.world === 'object' ? payload.world : {};
+  const rawDigests = Array.isArray(payload.generationalDigests) ? payload.generationalDigests : [];
+  const generationalDigests = rawDigests
+    .slice(0, 3)
+    .map((d) => ({
+      claim: sanitizeText(d?.claim, 180),
+      evidence: sanitizeText(d?.evidence, 140) || '',
+      limits: sanitizeText(d?.limits, 120) || '',
+      year: Number(d?.year) || 2026,
+      author: sanitizeText(d?.author, 60) || '',
+    }))
+    .filter((d) => d.claim);
+
   const userPrompt = JSON.stringify({
     taskType,
     era: Number(payload.era) || 1,
     world: {
-      season: sanitizeText(worldCtx.season, 20) || 'spring',
-      temperature: Number(worldCtx.temperature) || 16,
-      weather: sanitizeText(worldCtx.weather, 20) || 'clear',
-      activeDecree: sanitizeText(worldCtx.activeDecree, 40) || null,
+      year: Number(worldCtx.year) || 2026,
+      gdp: Number(worldCtx.gdp) || 100,
+      gini: Number(worldCtx.gini) || 0.34,
+      inflation: Number(worldCtx.inflation) || 2.8,
+      co2Ppm: Number(worldCtx.co2Ppm) || 425,
+      polarization: Number(worldCtx.polarization) || 34,
+      openInquiries: Array.isArray(worldCtx.openInquiries)
+        ? worldCtx.openInquiries.slice(0, 3).map((q) => ({
+            id: sanitizeText(q?.id, 40),
+            domain: sanitizeText(q?.domain, 20),
+          })).filter((q) => q.id)
+        : [],
     },
+    generationalDigests,
     citizen: {
       name: sanitizeText(citizen.name, 80),
-      age: Number(citizen.age) || 25,
+      age: Number(citizen.age) || 30,
       generation: Number(citizen.generation) || 1,
-      vocation: sanitizeText(citizen.vocation, 40) || 'forager',
-      ambition: sanitizeText(citizen.ambition, 40) || 'master_craft',
+      vocation: sanitizeText(citizen.vocation, 40) || 'ai_researcher',
+      ambition: sanitizeText(citizen.ambition, 40) || 'decode_reality',
+      iq: Number(citizen.iq) || 140,
+      evolutionLevel: Number(citizen.evolutionLevel) || 1,
+      wealth: Number(citizen.wealth) || 50,
+      ideology: sanitizeText(citizen.ideology, 40) || 'social_democrat',
+      dissent: Number(citizen.dissent) || 0,
       faction: sanitizeText(citizen.faction, 40) || 'none',
       suspicion: Number(citizen.suspicion) || 0,
       anomalyCount: Number(citizen.anomalyCount) || 0,
       worldUnderstanding: Number(citizen.worldUnderstanding) || 0,
-      mood: citizen.mood && typeof citizen.mood === 'object'
-        ? {
-            valence: Number(citizen.mood.valence) || 0,
-            stress: Number(citizen.mood.stress) || 0,
-            awe: Number(citizen.mood.awe) || 0,
-          }
-        : undefined,
       recentMemories: Array.isArray(citizen.recentMemories)
-        ? citizen.recentMemories.slice(0, 4).map((m) => sanitizeText(m, 160)).filter(Boolean)
+        ? citizen.recentMemories.slice(0, 3).map((m) => sanitizeText(m, 140)).filter(Boolean)
         : [],
     },
     userMessage,

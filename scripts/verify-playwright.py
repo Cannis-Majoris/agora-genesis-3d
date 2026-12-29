@@ -21,7 +21,7 @@ def wait_for_server(url, timeout=15):
 
 def main():
     proc = subprocess.Popen(
-        ["npx", "vite", "preview", "--port", str(PORT), "--strictPort", "--host", "127.0.0.1"],
+        ["./node_modules/.bin/vite", "preview", "--port", str(PORT), "--strictPort", "--host", "127.0.0.1"],
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         text=True,
@@ -51,7 +51,7 @@ def main():
             page = ctx.new_page()
             page.on("pageerror", lambda e: errors.append(f"desktop pageerror: {e}"))
             page.on("console", lambda m: errors.append(f"desktop console.error: {m.text}") if m.type == "error" else None)
-            page.on("response", lambda r: errors.append(f"desktop http {r.status}: {r.url}") if r.status >= 400 else None)
+            page.on("response", lambda r: errors.append(f"desktop http {r.status}: {r.url} ({r.text()[:180]})") if r.status >= 400 else None)
 
             page.goto(URL, wait_until="domcontentloaded", timeout=20000)
             page.wait_for_selector("#sim-canvas", timeout=15000)
@@ -141,7 +141,24 @@ def main():
             page.wait_for_timeout(180)
             assert page.evaluate("() => window.__AGORA_DEBUG__.getSnapshot().lensMode") == "social"
 
-            # Open Chronicle & Tech Tree / Lab tabs to verify no errors
+            # Open Hidden Architect Parameters modal, adjust a slider, trigger macro-shock
+            page.click("#btn-world-params")
+            page.wait_for_selector("#params-modal", timeout=5000)
+            page.click("#params-tab-cognition")
+            page.wait_for_timeout(120)
+            page.locator("#param-slider-cognitiveMultiplier").fill("2.1")
+            page.locator("#param-slider-cognitiveMultiplier").dispatch_event("input")
+            page.wait_for_timeout(120)
+            assert page.evaluate("() => window.__AGORA_DEBUG__.getSnapshot().worldParams.cognitiveMultiplier") >= 2.0, "cognitiveMultiplier slider did not update simulation"
+            page.screenshot(path="/tmp/agora-params.png")
+            page.click("#params-tab-scenarios")
+            page.wait_for_timeout(120)
+            page.click("#btn-shock-market_crash")
+            page.wait_for_timeout(120)
+            page.click("#btn-params-close")
+            page.wait_for_timeout(150)
+
+            # Open Chronicle & Tech Tree / Lab / Inquiries tabs to verify no errors
             page.click("#btn-toggle-chronicle")
             page.click("#chronicle-tab-tech")
             page.wait_for_timeout(150)
@@ -150,6 +167,37 @@ def main():
             page.click("#chronicle-tab-lab")
             page.wait_for_timeout(200)
             page.screenshot(path="/tmp/agora-paper.png")
+
+            page.click("#chronicle-tab-inquiries")
+            page.wait_for_timeout(220)
+            assert page.locator("#chronicle-drawer .inquiry-card").count() >= 1, "Expected >=1 inquiry card in Inquiries tab"
+            inq_text = page.locator("#chronicle-drawer").inner_text()
+            for raw_prefix in ["inquiries.items.", "inquiries.domains.", "inquiries.stances.", "inquiries.creationTypes."]:
+                assert raw_prefix not in inq_text, f"Raw i18n key leaked in Inquiries tab: {raw_prefix}"
+            tab_overflow = page.evaluate("() => { const tb = document.querySelector('#chronicle-drawer .tab-bar'); return tb ? tb.scrollWidth > tb.clientWidth + 2 : false; }")
+            assert not tab_overflow, "Chronicle 5-tab bar overflows horizontally"
+            page.screenshot(path="/tmp/agora-inquiries.png")
+            # Verify live speech panel & voice listening toggle
+            assert page.is_visible("#live-speech-panel"), "Live speech panel not visible on desktop"
+            voice_before = page.get_attribute("#btn-voice-toggle", "aria-pressed")
+            page.click("#btn-voice-toggle")
+            page.wait_for_timeout(120)
+            voice_after = page.get_attribute("#btn-voice-toggle", "aria-pressed")
+            assert voice_before != voice_after, f"Voice toggle aria-pressed did not change: {voice_before} -> {voice_after}"
+            page.click("#btn-voice-toggle")
+            page.wait_for_timeout(80)
+
+            # Verify upward Parliament petition banner & ACCEPT action
+            page.evaluate("() => window.__AGORA_DEBUG__.triggerTestPetition()")
+            page.wait_for_selector("#petition-banner", timeout=4000)
+            assert page.is_visible("#petition-banner"), "Petition banner did not appear"
+            pet_text = page.locator("#petition-banner").inner_text()
+            assert "params.items." not in pet_text and "params.shocks." not in pet_text, f"Raw i18n key leaked in petition banner: {pet_text}"
+            page.click("#btn-petition-accept")
+            page.wait_for_timeout(180)
+            assert not page.is_visible("#petition-banner"), "Petition banner did not dismiss after ACCEPT"
+
+            snap_final = page.evaluate("() => window.__AGORA_DEBUG__.getSnapshot()")
             ctx.close()
 
             # ---- Mobile 390x844 ----
@@ -179,6 +227,12 @@ def main():
             "langTitleSwitch": f"{fr_title} -> {en_title}",
             "themeToggle": theme_after,
             "xssSafe": not xss_exec,
+            "inquiriesTotal": snap_final.get("inquiriesTotal"),
+            "inquiriesSolved": snap_final.get("inquiriesSolved"),
+            "creationsCount": snap_final.get("creationsCount"),
+            "meanEvolution": snap_final.get("meanEvolution"),
+            "nocturnalActiveCount": snap_final.get("nocturnalActiveCount"),
+            "tabBarOverflow": tab_overflow,
         }, indent=2))
     finally:
         proc.terminate()

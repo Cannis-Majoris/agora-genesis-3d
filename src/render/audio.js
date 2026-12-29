@@ -119,12 +119,73 @@ export function createSoundscape() {
     }
   }
 
+  let voiceEnabled = false;
+  let lastSpeakAt = 0;
+
+  function setVoiceEnabled(next) {
+    voiceEnabled = Boolean(next);
+    if (!voiceEnabled && typeof window !== 'undefined' && window.speechSynthesis) {
+      try {
+        window.speechSynthesis.cancel();
+      } catch {
+        // Ignore synthesis cancel errors
+      }
+    }
+    return voiceEnabled;
+  }
+
+  function hashPitch(str) {
+    const s = String(str || 'cit');
+    let h = 0;
+    for (let i = 0; i < s.length; i += 1) {
+      h = (h * 31 + s.charCodeAt(i)) % 997;
+    }
+    return {
+      pitch: Math.round((0.85 + (h % 40) * 0.01) * 100) / 100,
+      rate: Math.round((0.96 + ((h >> 3) % 16) * 0.01) * 100) / 100,
+    };
+  }
+
+  function speakUtterance(citizenId, text, lang = 'fr', urgent = false) {
+    if (!voiceEnabled || typeof window === 'undefined' || !window.speechSynthesis) return false;
+    const clean = String(text || '').trim().slice(0, 220);
+    if (!clean) return false;
+    const now = Date.now();
+    if (!urgent && (window.speechSynthesis.speaking || now - lastSpeakAt < 1800)) {
+      return false;
+    }
+    try {
+      if (urgent) window.speechSynthesis.cancel();
+      const utt = new window.SpeechSynthesisUtterance(clean);
+      utt.lang = lang === 'en' ? 'en-US' : 'fr-FR';
+      const voiceMeta = hashPitch(citizenId);
+      utt.pitch = voiceMeta.pitch;
+      utt.rate = voiceMeta.rate;
+      utt.volume = 0.85;
+      window.speechSynthesis.speak(utt);
+      lastSpeakAt = now;
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   return {
     isEnabled: () => enabled,
     setEnabled,
+    isVoiceEnabled: () => voiceEnabled,
+    setVoiceEnabled,
+    speakUtterance,
     update,
     playDiscoveryChime,
     dispose: () => {
+      if (typeof window !== 'undefined' && window.speechSynthesis) {
+        try {
+          window.speechSynthesis.cancel();
+        } catch {
+          // Ignore
+        }
+      }
       if (ctx) {
         ctx.close().catch(() => {});
         ctx = null;

@@ -10,11 +10,12 @@ export function createTopRail({
   onToggleAudio,
   onToggleChronicle,
   onToggleInspector,
+  onOpenParams,
   onOpenLlm,
   onOpenSave,
 }) {
   const eraVal = el('span', { className: 'metric-value', text: 'I' });
-  const clockVal = el('span', { className: 'metric-value', text: 'A1 J1' });
+  const clockVal = el('span', { className: 'metric-value', text: '2026 J1' });
   const popVal = el('span', { className: 'metric-value', text: '0' });
   const techVal = el('span', { className: 'metric-value', text: `0/${TECH_TREE.length}` });
   const weatherVal = el('span', { className: 'metric-value', text: '' });
@@ -38,6 +39,14 @@ export function createTopRail({
     className: 'btn btn-sm',
     onClick: onToggleInspector,
   }, [svgIcon('inspector'), inspectorText]);
+
+  const paramsText = el('span');
+  const paramsBtn = el('button', {
+    id: 'btn-world-params',
+    type: 'button',
+    className: 'btn btn-sm btn-accent',
+    onClick: onOpenParams,
+  }, [svgIcon('sliders'), paramsText]);
 
   const pauseText = el('span');
   const pauseBtn = el('button', {
@@ -112,6 +121,7 @@ export function createTopRail({
     ]),
     el('div', { className: 'rail-section' }, [
       el('div', { className: 'seg-group', role: 'group' }, [pauseBtn, ...speedBtns]),
+      paramsBtn,
       audioBtn,
       langBtn,
       themeBtn,
@@ -139,6 +149,8 @@ export function createTopRail({
     chronicleBtn.setAttribute('aria-pressed', uiState.leftOpen ? 'true' : 'false');
     inspectorText.textContent = t('rail.inspectorBtn');
     inspectorBtn.setAttribute('aria-pressed', uiState.rightOpen ? 'true' : 'false');
+    paramsText.textContent = t('rail.paramsBtn');
+    paramsBtn.setAttribute('aria-label', t('rail.paramsAria'));
 
     pauseText.textContent = sim.paused ? t('rail.play') : t('rail.pause');
     pauseBtn.setAttribute('aria-pressed', sim.paused ? 'true' : 'false');

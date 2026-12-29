@@ -6,8 +6,8 @@ export const EXPERIMENT_DEFS = [
   {
     id: 'solar_isochrony',
     site: 'observatory',
-    fallbackSite: 'plaza',
-    minEra: 3,
+    fallbackSite: 'university',
+    minEra: 1,
     targetSamples: 4,
     measuredConstant: '40.000 s (σ = 0.000)',
   },
@@ -15,33 +15,41 @@ export const EXPERIMENT_DEFS = [
     id: 'boundary_orthogonality',
     site: 'edge',
     fallbackSite: 'edge',
-    minEra: 2,
+    minEra: 1,
     targetSamples: 3,
     measuredConstant: '±42.00 u / 90.00°',
   },
   {
     id: 'conservation_audit',
-    site: 'granary',
-    fallbackSite: 'library',
-    minEra: 2,
+    site: 'exchange',
+    fallbackSite: 'datacenter',
+    minEra: 1,
     targetSamples: 3,
     measuredConstant: 'ΔM > 0 (non-conservé)',
   },
   {
     id: 'temporal_continuity',
     site: 'telemetry_tower',
-    fallbackSite: 'observatory',
-    minEra: 4,
+    fallbackSite: 'datacenter',
+    minEra: 2,
     targetSamples: 4,
     measuredConstant: 'Δt = 0.250 s exact',
   },
   {
     id: 'whisper_triangulation',
-    site: 'plaza',
-    fallbackSite: 'campfire',
+    site: 'media_hub',
+    fallbackSite: 'plaza',
     minEra: 1,
     targetSamples: 3,
     measuredConstant: '0 dB ext. / état interne',
+  },
+  {
+    id: 'changepoint_audit',
+    site: 'datacenter',
+    fallbackSite: 'university',
+    minEra: 1,
+    targetSamples: 3,
+    measuredConstant: 'Z > 3.5σ (choc exogène)',
   },
 ];
 
@@ -222,8 +230,97 @@ export function contributeExperimentSample(sim, citizen, expId) {
       anomalyType: 'experiment_replication',
       experimentId: exp.id,
       constant: exp.measuredConstant,
+      highUrgency: true,
     });
   }
 
   return true;
 }
+
+export function maybeStartPerturbationTest(sim, citizen) {
+  if (!citizen || !citizen.alive) return null;
+  if (!sim.society) return null;
+  if ((citizen.epistemic?.simulationSuspicion || 0) <= 70) return null;
+  if (!Array.isArray(sim.society.perturbationTests)) sim.society.perturbationTests = [];
+  if (sim.society.perturbationTests.some((pt) => pt.status === 'active')) return null;
+
+  const lastDone = sim.society.perturbationTests[0];
+  if (lastDone && sim.tick - (lastDone.endTick || 0) < 80) return null;
+
+  const protocol = sim.rng?.chance(0.5) ? 'synchronized_plaza_halt' : 'production_silence_window';
+  const pt = {
+    id: `prt_${sim.tick}_${citizen.id}`,
+    protocol,
+    leaderId: citizen.id,
+    leaderName: citizen.name,
+    status: 'active',
+    startTick: sim.tick,
+    endTick: sim.tick + 28,
+    baselineShocks: (sim.hiddenShocks || []).length,
+    baselineWhispers: sim.whisperCount || 0,
+    outcome: null,
+  };
+  sim.society.perturbationTests.unshift(pt);
+  if (sim.society.perturbationTests.length > 10) sim.society.perturbationTests.length = 10;
+
+  const speech = {
+    key: 'sim.perturbationStarted',
+    params: { name: citizen.givenName, protocolKey: protocol },
+    rawText: null,
+    kind: 'anomaly',
+    expiresTick: sim.tick + 18,
+  };
+  citizen.speech = speech;
+  sim.recordSpeech?.(citizen, speech);
+  sim.logChronicle('anomaly', 'sim.perturbationStarted', {
+    name: citizen.name,
+    protocolKey: protocol,
+  });
+  return pt;
+}
+
+export function stepPerturbationTests(sim) {
+  const list = sim.society?.perturbationTests;
+  if (!Array.isArray(list) || list.length === 0) return;
+
+  for (const pt of list) {
+    if (pt.status !== 'active') continue;
+    if (sim.tick < pt.endTick) continue;
+
+    const leader = sim.citizens.find((c) => c.id === pt.leaderId && c.alive)
+      || sim.citizens.find((c) => c.alive && c.epistemic?.simulationSuspicion > 50)
+      || sim.citizens.find((c) => c.alive);
+
+    const shockDelta = (sim.hiddenShocks || []).length - (pt.baselineShocks || 0);
+    const whisperDelta = (sim.whisperCount || 0) - (pt.baselineWhispers || 0);
+    const detected = shockDelta > 0 || whisperDelta > 0;
+    pt.status = 'completed';
+    pt.outcome = detected ? 'response_detected' : 'null';
+
+    if (leader) {
+      if (detected) {
+        recordAnomaly(sim, leader, 'perturbation_response', {
+          x: leader.x,
+          z: leader.z,
+          params: { protocolKey: pt.protocol, shocks: String(shockDelta), whispers: String(whisperDelta) },
+        });
+        sim.logChronicle('anomaly', 'sim.perturbationDetected', {
+          name: leader.name,
+          protocolKey: pt.protocol,
+          pct: Math.round(leader.epistemic.simulationSuspicion),
+        });
+        sim.enqueueLlmEvent?.('anomaly_analysis', leader, {
+          anomalyType: 'perturbation_response',
+          protocol: pt.protocol,
+          highUrgency: true,
+        });
+      } else {
+        sim.logChronicle('discovery', 'sim.perturbationNull', {
+          name: leader.name,
+          protocolKey: pt.protocol,
+        });
+      }
+    }
+  }
+}
+
