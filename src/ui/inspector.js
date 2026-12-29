@@ -31,29 +31,35 @@ export function createInspector({ sim, scene, onSelectCitizen, onClose, onToast 
     bodyEl,
   ]);
 
+  const tabButtons = {};
+  const tabIds = ['mind', 'memory', 'relations', 'epistemic', 'talk'];
+  for (const tab of tabIds) {
+    const btn = el('button', {
+      id: `inspector-tab-${tab}`,
+      type: 'button',
+      className: 'tab-btn',
+      role: 'tab',
+      'aria-selected': activeTab === tab ? 'true' : 'false',
+      onClick: () => {
+        activeTab = tab;
+        render(true);
+      },
+    });
+    tabButtons[tab] = btn;
+    tabBar.appendChild(btn);
+  }
+
   function renderTabs() {
-    clear(tabBar);
     if (!selectedEntity || selectedEntity.kind !== 'citizen') {
       tabBar.style.display = 'none';
       return;
     }
     tabBar.style.display = 'flex';
-    const tabs = ['mind', 'memory', 'relations', 'epistemic', 'talk'];
-    for (const tab of tabs) {
-      tabBar.appendChild(
-        el('button', {
-          id: `inspector-tab-${tab}`,
-          type: 'button',
-          className: 'tab-btn',
-          role: 'tab',
-          'aria-selected': activeTab === tab ? 'true' : 'false',
-          text: t(`inspector.tabs.${tab}`),
-          onClick: () => {
-            activeTab = tab;
-            render(true);
-          },
-        })
-      );
+    for (const tab of tabIds) {
+      const btn = tabButtons[tab];
+      btn.setAttribute('aria-selected', activeTab === tab ? 'true' : 'false');
+      const label = t(`inspector.tabs.${tab}`);
+      if (btn.textContent !== label) btn.textContent = label;
     }
   }
 

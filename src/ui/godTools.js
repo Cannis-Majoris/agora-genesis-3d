@@ -1,7 +1,7 @@
 import { el, clear, svgIcon } from './dom.js';
 import { t } from '../i18n/index.js';
 
-export function createGodTools({ sim, getSelectedCitizenId, getLensMode, onSelectLens, onToast }) {
+export function createGodTools({ sim, getSelectedCitizenId, getLensMode, onSelectLens, onOpenPrompt, onToast }) {
   let activePopover = null;
   let shifted = false;
 
@@ -54,6 +54,14 @@ export function createGodTools({ sim, getSelectedCitizenId, getLensMode, onSelec
     onClick: () => toggle('lens'),
   }, [svgIcon('lens'), lensText]);
 
+  const promptText = el('span');
+  const promptBtn = el('button', {
+    id: 'btn-god-prompt',
+    type: 'button',
+    className: 'btn btn-sm btn-ok',
+    onClick: () => onOpenPrompt?.(),
+  }, [promptText]);
+
   const popCapLabel = el('label', { className: 'god-label', for: 'pop-cap-slider' });
   const popCapValue = el('span', { className: 'mono tabular', text: String(sim.popCap) });
   const popCapSlider = el('input', {
@@ -77,6 +85,7 @@ export function createGodTools({ sim, getSelectedCitizenId, getLensMode, onSelec
     stockBar,
     el('div', { className: 'god-row' }, [
       labelEl,
+      promptBtn,
       spawnBtn,
       weatherBtn,
       monolithBtn,
@@ -279,6 +288,7 @@ export function createGodTools({ sim, getSelectedCitizenId, getLensMode, onSelec
     stockOre.textContent = `${t('resources.ore')} ${Math.floor(sp.ore || 0)}`;
 
     labelEl.textContent = t('god.label');
+    promptText.textContent = t('god.promptBtn');
     spawnText.textContent = t('god.spawn');
     spawnBtn.setAttribute('aria-pressed', activePopover === 'spawn' ? 'true' : 'false');
     weatherText.textContent = t('god.weather');

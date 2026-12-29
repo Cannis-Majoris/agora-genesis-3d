@@ -159,20 +159,26 @@ export function evaluateTaskUtilities(sim, c) {
 
   // 5b. 24/7 Dual-World Philosophical, Psychological, Scientific & Moral Inquiry + Self-Learning
   const openInqs = getOpenInquiries(sim);
+  const curiosityDrive = sim.worldParams?.curiosityDrive ?? 1.25;
+  const focusPct = (sim.worldParams?.collectiveFocus ?? 70) / 100;
   if (openInqs.length > 0 && c.needs.energy > 18) {
-    const q = openInqs[sim.rng.int(0, openInqs.length - 1)];
+    const customOpen = openInqs.filter((item) => item.isCustom);
+    const q = (customOpen.length > 0 && sim.rng.chance(Math.min(0.85, focusPct)))
+      ? customOpen[sim.rng.int(0, customOpen.length - 1)]
+      : openInqs[sim.rng.int(0, openInqs.length - 1)];
     const tgt = getInquiryTargetCoords(sim, q);
     const domainAffinity = (q.domain === 'philosophical' && (values.autonomy || 0.5) > 0.58)
       || (q.domain === 'psychological' && (values.empathy || 0.5) > 0.55)
       || (q.domain === 'scientific' && (c.vocation === 'ai_researcher' || c.vocation === 'engineer'))
       || (q.domain === 'moral' && (values.equality || 0.5) > 0.55) ? 14 : 0;
-    push((52 + (c.traits.curiosity || 0.5) * 24 + domainAffinity + nocturnalBonus) * (0.8 + freeWill * 0.16), {
+    const customFocusBonus = q.isCustom ? focusPct * 26 : 0;
+    push(((52 + (c.traits.curiosity || 0.5) * 24 + domainAffinity + customFocusBonus + nocturnalBonus) * (0.8 + freeWill * 0.16)) * (0.84 + curiosityDrive * 0.14), {
       action: 'solve_inquiry',
       x: tgt.x + sim.rng.range(-1.8, 1.8),
       z: tgt.z + sim.rng.range(-1.8, 1.8),
       ref: q.id,
       planKey: 'sim.planSolveInquiry',
-      planParams: { inquiryKey: q.catalogId, domainKey: q.domain },
+      planParams: { inquiryKey: q.isCustom ? 'custom_prompt' : q.catalogId, domainKey: q.domain, topic: q.isCustom ? q.customTitle : undefined },
       duration: 4.8,
     });
   }
@@ -933,6 +939,19 @@ export function performPeerConversation(sim, a, b) {
   evolveCitizen(sim, b, 3);
 
   const openInqs = getOpenInquiries(sim);
+  const customOpen = openInqs.filter((q) => q.isCustom);
+  const diffusion = sim.worldParams?.ideaDiffusionRate ?? 1.2;
+  if (customOpen.length > 0 && sim.rng.chance(0.42 * Math.min(1.4, diffusion))) {
+    const q = customOpen[sim.rng.int(0, customOpen.length - 1)];
+    contributeToInquiry(sim, a, q.id);
+    const params = { speaker: a.givenName, listener: b.givenName, topic: q.customTitle };
+    a.speech = { key: 'sim.customPeerDebate', params, rawText: null, kind: 'debate', custom: true, expiresTick: sim.tick + 16 };
+    sim.recordSpeech?.(a, a.speech);
+    updateRelationship(a, b, 5, 4);
+    updateRelationship(b, a, 5, 4);
+    sim.logChronicle('debate', 'sim.customPeerDebate', params);
+    return;
+  }
   if (openInqs.length > 0 && sim.rng.chance(0.32)) {
     contributeToInquiry(sim, a, openInqs[0].id);
   }
@@ -1055,15 +1074,16 @@ export function composeLocalDirectReply(sim, c, message, isWhisper = false, refu
     temp: String(Math.round(sim.world.temperature ?? 16)),
   });
 
-  const openInq = getOpenInquiries(sim)[0];
+  const openInqs = getOpenInquiries(sim);
+  const openInq = openInqs.find((q) => q.isCustom) || openInqs[0];
   let inquiryCtx = '';
   const lower = snippet.toLowerCase();
   const asksBigQ = /(philo|moral|ethiq|éthiq|psych|conscien|sens|meaning|libre|free will|scien|climat|ia|ai|justice|vérit|truth|question|créat|evol|évol)/.test(lower);
-  if (openInq && (asksBigQ || c.activeQuestionId === openInq.id || sim.rng.chance(0.5))) {
+  if (openInq && (openInq.isCustom || asksBigQ || c.activeQuestionId === openInq.id || sim.rng.chance(0.5))) {
     inquiryCtx = ' ' + t('sim.chatInquiryContext', {
       level: String(c.evolutionLevel || 1),
       stage: t(`evolution.${c.evolutionLevel || 1}`),
-      inquiry: t(`inquiries.items.${openInq.catalogId}.title`),
+      inquiry: openInq.isCustom ? openInq.customTitle : t(`inquiries.items.${openInq.catalogId}.title`),
       domain: t(`inquiries.domains.${openInq.domain}`),
       solved: String(c.problemsSolved || 0),
     });
@@ -1075,8 +1095,9 @@ export function composeLocalDirectReply(sim, c, message, isWhisper = false, refu
     pushback = ' ' + t('sim.chatFreeWillRefusal');
   }
 
+  const veilHigh = (sim.worldParams?.simulationVeil ?? 90) >= 80;
   const asksSim = /(observ|simulat|architect|monde|world|mur|wall|code|temps|time|créat|creator|dieux?|god|param)/.test(lower);
-  if (asksSim && snippet.length > 0) {
+  if (!veilHigh && asksSim && snippet.length > 0) {
     const suffix = t('sim.chatAnalyzeReply', {
       snippet,
       pct: Math.round(Math.min(99.9, s + (isWhisper ? 6 : 2))),

@@ -444,11 +444,223 @@ export function evolveCitizen(sim, c, xpGain, domain = null) {
   return c.evolutionLevel > prevLevel;
 }
 
+export const PROMPT_CHANNELS = ['press_headline', 'university_grant', 'parliament_motion', 'citizen_movement'];
+
+const DOMAIN_SKILL_MAP = {
+  scientific: 'ai_science',
+  moral: 'civic_leadership',
+  psychological: 'empathy_care',
+  philosophical: 'civic_leadership',
+};
+
+const DOMAIN_CREATION_MAP = {
+  scientific: 'protocol',
+  moral: 'charter',
+  psychological: 'theory',
+  philosophical: 'theory',
+};
+
+const CHANNEL_SITE_MAP = {
+  press_headline: ['media_hub', 'plaza'],
+  university_grant: ['university', 'datacenter'],
+  parliament_motion: ['parliament', 'plaza'],
+  citizen_movement: ['plaza', 'media_hub'],
+};
+
+export function inferDomainFromPrompt(text) {
+  const s = String(text || '').toLowerCase();
+  if (/(énergie|energie|energy|climat|climate|carbone|carbon|ia\b|ai\b|algo|tech|fusion|solaire|solar|scient|médec|medec|santé|health|eau|water|batter|quant|robot|bio|data|calcul|compute|phys|écolog|ecolog|transport|agri)/.test(s)) {
+    return 'scientific';
+  }
+  if (/(justice|droit|law|loi|impôt|tax|inégal|inequal|pauvr|poverty|éthiq|ethiq|moral|équit|equit|démocr|democr|gouvern|budget|dette|debt|salaire|logement|housing|revenu|ubi|vie privé|privacy|liberté|liberty|partage)/.test(s)) {
+    return 'moral';
+  }
+  if (/(anxiet|anxiét|stress|santé mentale|mental|solitud|lonel|bonheur|happin|triste|dépression|depress|émot|emot|psych|attention|sommeil|sleep|addict|écran|screen|trauma|confiance|trust|empath|bien-être|well-being)/.test(s)) {
+    return 'psychological';
+  }
+  return 'philosophical';
+}
+
+function pickInitiatorForChannel(sim, channel) {
+  const living = getLiving(sim);
+  if (living.length === 0) return null;
+  const preferred = channel === 'press_headline'
+    ? ['journalist']
+    : channel === 'university_grant'
+      ? ['ai_researcher', 'engineer']
+      : channel === 'parliament_motion'
+        ? ['jurist']
+        : ['activist', 'entrepreneur'];
+
+  if (channel === 'parliament_motion' && sim.society?.presidentId) {
+    const pres = living.find((c) => c.id === sim.society.presidentId);
+    if (pres) return pres;
+  }
+  const match = living.find((c) => preferred.includes(c.vocation));
+  if (match) return match;
+  return [...living].sort((a, b) => ((b.iq || 140) + (b.traits?.curiosity || 0.5) * 40) - ((a.iq || 140) + (a.traits?.curiosity || 0.5) * 40))[0];
+}
+
+function derivePromptTitle(prompt, explicitTitle) {
+  const cleanTitle = String(explicitTitle || '').trim().replace(/\s+/g, ' ').slice(0, 78);
+  if (cleanTitle) return cleanTitle;
+  const clean = String(prompt || '').trim().replace(/\s+/g, ' ');
+  const firstClause = clean.split(/[.!?\n]/)[0].trim();
+  if (firstClause.length >= 8 && firstClause.length <= 78) return firstClause;
+  return clean.slice(0, 78);
+}
+
+export function injectCustomPrompt(sim, { prompt, title = '', domain = 'auto', channel = 'press_headline' } = {}) {
+  const cleanPrompt = String(prompt || '').trim().replace(/\s+/g, ' ').slice(0, 360);
+  if (!cleanPrompt) return null;
+
+  if (!Array.isArray(sim.inquiries)) sim.inquiries = [];
+  if (typeof sim.nextInquiryId !== 'number') sim.nextInquiryId = 1;
+
+  const resolvedDomain = INQUIRY_DOMAINS.includes(domain) ? domain : inferDomainFromPrompt(cleanPrompt);
+  const resolvedChannel = PROMPT_CHANNELS.includes(channel) ? channel : 'press_headline';
+  const customTitle = derivePromptTitle(cleanPrompt, title);
+  const initiator = pickInitiatorForChannel(sim, resolvedChannel);
+  if (!initiator) return null;
+
+  const inquiry = {
+    id: `inq_${sim.nextInquiryId++}`,
+    isCustom: true,
+    catalogId: 'custom_prompt',
+    customTitle,
+    customPrompt: cleanPrompt,
+    channel: resolvedChannel,
+    domain: resolvedDomain,
+    creationType: DOMAIN_CREATION_MAP[resolvedDomain] || 'protocol',
+    level: 1,
+    parentId: null,
+    emergent: null,
+    status: 'open',
+    progress: 12,
+    targetProgress: 120,
+    adoptionFactor: 0,
+    baselineMetric: sampleMetric(sim, 'unrest'),
+    metricKey: 'unrest',
+    proposerId: initiator.id,
+    proposerName: initiator.name,
+    contributors: [initiator.id],
+    stances: [{ citizenId: initiator.id, name: initiator.givenName, position: 'thesis' }],
+    debates: [{
+      citizenId: initiator.id,
+      name: initiator.name,
+      givenName: initiator.givenName,
+      vocation: initiator.vocation,
+      stance: 'thesis',
+      key: `sim.customChannelSpeech.${resolvedChannel}`,
+      params: { name: initiator.givenName, topic: customTitle },
+      rawText: null,
+      year: sim.world.year,
+      day: sim.world.day,
+    }],
+    solutionSummary: null,
+    solutionKey: null,
+    solutionParams: null,
+    experimentsRun: resolvedDomain === 'scientific' ? 1 : 0,
+    year: sim.world.year,
+    day: sim.world.day,
+    createdTick: sim.tick,
+    solvedTick: null,
+    refutedTick: null,
+    creationId: null,
+  };
+
+  sim.inquiries.unshift(inquiry);
+  if (sim.inquiries.length > 28) sim.inquiries.length = 28;
+
+  // Naturalized in-world broadcast: ZERO anomalies, ZERO suspicion
+  const speech = {
+    key: `sim.customChannelSpeech.${resolvedChannel}`,
+    params: { name: initiator.givenName, topic: customTitle },
+    rawText: null,
+    kind: 'debate',
+    custom: true,
+    expiresTick: sim.tick + 26,
+  };
+  initiator.speech = speech;
+  initiator.activeQuestionId = inquiry.id;
+  sim.recordSpeech?.(initiator, speech);
+
+  addMemory(initiator, {
+    tick: sim.tick,
+    year: sim.world.year,
+    day: sim.world.day,
+    type: 'social',
+    importance: 0.9,
+    tags: ['inquiry', 'topic', resolvedDomain],
+    valence: 0.25,
+    key: `sim.customChannelSpeech.${resolvedChannel}`,
+    params: { name: initiator.givenName, topic: customTitle },
+  });
+
+  const diffusion = sim.worldParams?.ideaDiffusionRate ?? 1.2;
+  const focus = sim.worldParams?.collectiveFocus ?? 70;
+  const living = getLiving(sim);
+  const spreadCount = Math.min(living.length, Math.max(4, Math.round(6 * diffusion)));
+  const tgt = getInquiryTargetCoords(sim, inquiry);
+
+  let mobilized = 0;
+  const maxMobilize = Math.max(4, Math.min(8, Math.round(4 + (focus / 100) * 4)));
+  for (let i = 0; i < living.length && i < spreadCount; i += 1) {
+    const c = living[i];
+    if (c.id === initiator.id) continue;
+    addMemory(c, {
+      tick: sim.tick,
+      year: sim.world.year,
+      day: sim.world.day,
+      type: 'social',
+      importance: 0.72,
+      tags: ['inquiry', 'topic', resolvedDomain],
+      valence: 0.15,
+      key: `sim.customChannelSpeech.${resolvedChannel}`,
+      params: { name: initiator.givenName, topic: customTitle },
+    });
+    if (mobilized < maxMobilize && (c.needs?.energy ?? 50) >= 15) {
+      c.currentAction = 'solve_inquiry';
+      c.targetX = tgt.x + (sim.rng?.range(-1.8, 1.8) || 0);
+      c.targetZ = tgt.z + (sim.rng?.range(-1.8, 1.8) || 0);
+      c.targetRef = inquiry.id;
+      c.activeQuestionId = inquiry.id;
+      c.actionTimer = 3.8;
+      c.planKey = 'sim.planSolveInquiry';
+      c.planParams = { inquiryKey: 'custom_prompt', domainKey: resolvedDomain, topic: customTitle };
+      mobilized += 1;
+    }
+  }
+
+  sim.logChronicle('debate', `sim.customChannelSpeech.${resolvedChannel}`, {
+    name: initiator.name,
+    topic: customTitle,
+  });
+  sim.enqueueLlmEvent?.('inquiry_synthesis', initiator, {
+    inquiryId: inquiry.id,
+    domain: resolvedDomain,
+    stage: 'raised',
+    stance: 'thesis',
+    customPrompt: cleanPrompt,
+    customTitle,
+    highUrgency: true,
+  });
+
+  return inquiry;
+}
+
 export function getOpenInquiries(sim) {
   return (sim.inquiries || []).filter((q) => q.status === 'open');
 }
 
 export function getInquiryTargetCoords(sim, inquiry) {
+  if (inquiry?.isCustom) {
+    const sites = CHANNEL_SITE_MAP[inquiry.channel] || ['university', 'plaza'];
+    for (const st of sites) {
+      const b = sim.buildings.find((item) => item.stage === 'complete' && item.type === st);
+      if (b) return { x: b.x, z: b.z, ref: b.id };
+    }
+  }
   const def = INQUIRY_MAP[inquiry?.catalogId];
   const inst = inquiry?.emergent?.institutionKey;
   if (inst) {
@@ -648,8 +860,13 @@ export function contributeToInquiry(sim, citizen, inquiryId) {
   if (!citizen || !citizen.alive) return null;
   const inquiry = (sim.inquiries || []).find((q) => q.id === inquiryId && q.status === 'open');
   if (!inquiry) return null;
-  const def = INQUIRY_MAP[inquiry.catalogId];
-  if (!def) return null;
+  const isCustom = Boolean(inquiry.isCustom);
+  const def = isCustom ? null : INQUIRY_MAP[inquiry.catalogId];
+  if (!isCustom && !def) return null;
+
+  const domain = isCustom ? inquiry.domain : def.domain;
+  const skill = isCustom ? (DOMAIN_SKILL_MAP[domain] || 'civic_leadership') : def.skill;
+  const creationType = isCustom ? (inquiry.creationType || DOMAIN_CREATION_MAP[domain] || 'protocol') : def.creationType;
 
   if (!inquiry.contributors.includes(citizen.id)) {
     inquiry.contributors.push(citizen.id);
@@ -674,22 +891,57 @@ export function contributeToInquiry(sim, citizen, inquiryId) {
   const iqFactor = Math.max(0.78, Math.min(1.8, (citizen.iq || 140) / 145));
   const evoBonus = 1 + (citizen.evolutionLevel || 1) * 0.08;
   const fiscalDrag = 1 - Math.min(0.3, (sim.society?.fiscalStress || 0) * 0.3);
-  const gain = Math.round(11 * iqFactor * evoBonus * fiscalDrag * 10) / 10;
+  const curiosityScale = 0.75 + (sim.worldParams?.curiosityDrive ?? 1.25) * 0.25;
+  const diffusionScale = 0.82 + (sim.worldParams?.ideaDiffusionRate ?? 1.2) * 0.15;
+  const gain = Math.round(11 * iqFactor * evoBonus * fiscalDrag * curiosityScale * diffusionScale * 10) / 10;
   inquiry.progress = Math.min(inquiry.targetProgress, Math.round((inquiry.progress + gain) * 10) / 10);
 
-  if (def.domain === 'scientific') {
+  if (domain === 'scientific') {
     inquiry.experimentsRun = (inquiry.experimentsRun || 0) + 1;
   }
 
-  grantSkill(citizen, def.skill, 1.8 * fiscalDrag);
-  evolveCitizen(sim, citizen, 7.5, def.domain);
+  if (isCustom) {
+    if (!Array.isArray(inquiry.debates)) inquiry.debates = [];
+    const alreadyQuoted = inquiry.debates.some((d) => d.citizenId === citizen.id && d.stance === position);
+    if (!alreadyQuoted) {
+      const debateKey = `sim.customDebate.${position}.${domain}`;
+      const debateParams = { name: citizen.givenName, topic: inquiry.customTitle };
+      inquiry.debates.push({
+        citizenId: citizen.id,
+        name: citizen.name,
+        givenName: citizen.givenName,
+        vocation: citizen.vocation,
+        stance: position,
+        key: debateKey,
+        params: debateParams,
+        rawText: null,
+        year: sim.world.year,
+        day: sim.world.day,
+      });
+      if (inquiry.debates.length > 10) inquiry.debates.shift();
+
+      const debateSpeech = {
+        key: debateKey,
+        params: debateParams,
+        rawText: null,
+        kind: 'debate',
+        custom: true,
+        expiresTick: sim.tick + 18,
+      };
+      citizen.speech = debateSpeech;
+      sim.recordSpeech?.(citizen, debateSpeech);
+    }
+  }
+
+  grantSkill(citizen, skill, 1.8 * fiscalDrag);
+  evolveCitizen(sim, citizen, 7.5, domain);
   updateMood(citizen, { dAwe: 0.03, dValence: 0.025 });
 
   if (inquiry.progress >= inquiry.targetProgress) {
     // Provisional solution (refutable upon regression or hidden shock)
     inquiry.status = 'provisional';
     inquiry.solvedTick = sim.tick;
-    inquiry.baselineMetric = sampleMetric(sim, inquiry.metricKey || def.metricKey);
+    inquiry.baselineMetric = sampleMetric(sim, inquiry.metricKey || (def?.metricKey ?? 'unrest'));
 
     const livingCount = Math.max(1, getLiving(sim).length);
     const hasMedia = sim.buildings.some((b) => b.stage === 'complete' && b.type === 'media_hub');
@@ -697,7 +949,32 @@ export function contributeToInquiry(sim, citizen, inquiryId) {
     const baseAdopt = Math.min(0.65, Math.max(0.38, (inquiry.contributors.length / livingCount) * 1.4 + (hasMedia ? 0.14 : 0) + (hasParl ? 0.1 : 0)));
     inquiry.adoptionFactor = Math.round(baseAdopt * 100) / 100;
 
-    def.applySolution(sim, citizen, inquiry.adoptionFactor);
+    if (isCustom) {
+      inquiry.solutionKey = `sim.customSolution.${domain}`;
+      inquiry.solutionParams = {
+        topic: inquiry.customTitle,
+        author: citizen.name,
+        contributors: inquiry.contributors.length,
+      };
+      const f = inquiry.adoptionFactor;
+      if (sim.society) {
+        sim.society.unrest = Math.max(0, Math.round(((sim.society.unrest ?? 12) - 2.4 * f) * 10) / 10);
+        sim.society.treasury = Math.round(((sim.society.treasury ?? 100) - 3.5 * f) * 10) / 10;
+        if (domain === 'scientific') {
+          sim.society.cleanEnergyShare = Math.min(99, Math.round(((sim.society.cleanEnergyShare ?? 30) + 1.8 * f) * 10) / 10);
+        } else if (domain === 'moral') {
+          sim.society.polarization = Math.max(4, Math.round(((sim.society.polarization ?? 34) - 2.2 * f) * 10) / 10);
+        }
+      }
+      for (const c of getLiving(sim)) {
+        c.epistemic.worldUnderstanding = Math.min(100, Math.round(((c.epistemic.worldUnderstanding || 0) + 1.4 * f) * 10) / 10);
+        if (domain === 'psychological') {
+          updateMood(c, { dValence: 0.08 * f, dStress: -0.09 * f });
+        }
+      }
+    } else {
+      def.applySolution(sim, citizen, inquiry.adoptionFactor);
+    }
 
     if (!Array.isArray(sim.creations)) sim.creations = [];
     if (typeof sim.nextCreationId !== 'number') sim.nextCreationId = 1;
@@ -710,9 +987,11 @@ export function contributeToInquiry(sim, citizen, inquiryId) {
     const creation = {
       id: `crt_${sim.nextCreationId++}`,
       inquiryId: inquiry.id,
-      catalogId: def.id,
-      domain: def.domain,
-      creationType: def.creationType,
+      catalogId: isCustom ? 'custom_prompt' : def.id,
+      isCustom,
+      customTitle: isCustom ? inquiry.customTitle : null,
+      domain,
+      creationType,
       level: inquiry.level || 1,
       creatorId: citizen.id,
       creatorName: citizen.name,
@@ -732,8 +1011,9 @@ export function contributeToInquiry(sim, citizen, inquiryId) {
       citations.push(prev.id);
       prev.citedByCount = (prev.citedByCount || 0) + 1;
     }
+    const labelForDigest = isCustom ? inquiry.customTitle : def.id;
     const digest = {
-      claim: `${def.id} (${def.domain}, L${inquiry.level || 1}) -> provisional synthesis`,
+      claim: `${labelForDigest} (${domain}, L${inquiry.level || 1}) -> provisional synthesis`,
       evidence: `${inquiry.contributors.length} contributors, ${inquiry.experimentsRun || 0} exp, adopt ${Math.round(inquiry.adoptionFactor * 100)}%`,
       limits: `Baseline ${inquiry.metricKey}=${inquiry.baselineMetric}; refutable on drift/shock.`,
       year: sim.world.year,
@@ -748,19 +1028,28 @@ export function contributeToInquiry(sim, citizen, inquiryId) {
       day: sim.world.day,
       tick: sim.tick,
       kind: 'inquiry',
-      domain: def.domain,
+      domain,
+      isCustom,
       citations,
       citedByCount: 0,
       digest,
-      titleKey: 'sim.treatises.inquiryTitle',
-      bodyKey: 'sim.treatises.inquiryBody',
-      params: {
-        inquiryKey: def.id,
-        domainKey: def.domain,
-        author: citizen.name,
-        iq: Math.round(citizen.iq || 160),
-        year: sim.world.year,
-      },
+      titleKey: isCustom ? 'sim.treatises.customTitle' : 'sim.treatises.inquiryTitle',
+      bodyKey: isCustom ? 'sim.treatises.customBody' : 'sim.treatises.inquiryBody',
+      params: isCustom
+        ? {
+            topic: inquiry.customTitle,
+            domainKey: domain,
+            author: citizen.name,
+            iq: Math.round(citizen.iq || 160),
+            year: sim.world.year,
+          }
+        : {
+            inquiryKey: def.id,
+            domainKey: domain,
+            author: citizen.name,
+            iq: Math.round(citizen.iq || 160),
+            year: sim.world.year,
+          },
       rawTitle: null,
       rawBody: null,
     });
@@ -769,7 +1058,15 @@ export function contributeToInquiry(sim, citizen, inquiryId) {
     citizen.problemsSolved = (citizen.problemsSolved || 0) + 1;
     citizen.creationsAuthored = (citizen.creationsAuthored || 0) + 1;
     citizen.treatisesAuthored = (citizen.treatisesAuthored || 0) + 1;
-    evolveCitizen(sim, citizen, 11, def.domain);
+    evolveCitizen(sim, citizen, 11, domain);
+
+    const solvedKey = isCustom ? 'sim.customSolved' : 'sim.inquirySolved';
+    const solvedParams = isCustom
+      ? { name: citizen.name, domainKey: domain, topic: inquiry.customTitle }
+      : { name: citizen.name, domainKey: domain, inquiryKey: def.id };
+    const speechParams = isCustom
+      ? { name: citizen.givenName, domainKey: domain, topic: inquiry.customTitle }
+      : { name: citizen.givenName, domainKey: domain, inquiryKey: def.id };
 
     addMemory(citizen, {
       tick: sim.tick,
@@ -777,39 +1074,30 @@ export function contributeToInquiry(sim, citizen, inquiryId) {
       day: sim.world.day,
       type: 'discovery',
       importance: 0.95,
-      tags: ['inquiry', def.domain, def.id],
+      tags: ['inquiry', domain, isCustom ? 'topic' : def.id],
       valence: 0.85,
-      key: 'sim.inquirySolved',
-      params: {
-        name: citizen.name,
-        domainKey: def.domain,
-        inquiryKey: def.id,
-      },
+      key: solvedKey,
+      params: solvedParams,
     });
     const speech = {
-      key: 'sim.inquirySolved',
-      params: {
-        name: citizen.givenName,
-        domainKey: def.domain,
-        inquiryKey: def.id,
-      },
+      key: solvedKey,
+      params: speechParams,
       rawText: null,
       kind: 'discovery',
-      expiresTick: sim.tick + 20,
+      custom: isCustom,
+      expiresTick: sim.tick + 22,
     };
     citizen.speech = speech;
     sim.recordSpeech?.(citizen, speech);
-    sim.logChronicle('discovery', 'sim.inquirySolved', {
-      name: citizen.name,
-      domainKey: def.domain,
-      inquiryKey: def.id,
-    });
+    sim.logChronicle('discovery', solvedKey, solvedParams);
     sim.onAudioChime?.('discovery');
     sim.enqueueLlmEvent?.('inquiry_synthesis', citizen, {
-      inquiryId: def.id,
-      domain: def.domain,
+      inquiryId: isCustom ? inquiry.id : def.id,
+      domain,
       stage: 'provisional',
       stance: position,
+      customPrompt: isCustom ? inquiry.customPrompt : undefined,
+      customTitle: isCustom ? inquiry.customTitle : undefined,
       highUrgency: true,
     });
   }

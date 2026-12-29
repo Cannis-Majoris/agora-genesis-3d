@@ -295,6 +295,70 @@ export function updateFootpathTexture(tex, trafficGrid, fertilityGrid, gridRes, 
   tex.needsUpdate = true;
 }
 
+export function createGlassFacadeTexture(maxAniso = 4) {
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  const rng = mulberry(6619);
+
+  // Warm bronze-tinted architectural curtain wall
+  ctx.fillStyle = '#5E5548';
+  ctx.fillRect(0, 0, size, size);
+
+  const cols = 8;
+  const rows = 8;
+  const cw = size / cols;
+  const rh = size / rows;
+  for (let r = 0; r < rows; r += 1) {
+    for (let c = 0; c < cols; c += 1) {
+      const shade = 102 + Math.floor((rng() - 0.5) * 32);
+      ctx.fillStyle = `rgb(${shade + 12},${shade + 4},${shade - 10})`;
+      ctx.fillRect(c * cw + 2, r * rh + 2, cw - 4, rh - 4);
+      // Warm diagonal architectural sheen strip (solid fill, no gradients)
+      ctx.fillStyle = 'rgba(244,230,204,0.16)';
+      ctx.fillRect(c * cw + 3, r * rh + 3, cw - 6, 4);
+    }
+  }
+  // Crisp bronze mullions
+  ctx.fillStyle = '#332E27';
+  for (let c = 0; c <= cols; c += 1) ctx.fillRect(c * cw - 1, 0, 2, size);
+  for (let r = 0; r <= rows; r += 1) ctx.fillRect(0, r * rh - 1, size, 2);
+
+  return finalizeTexture(canvas, { repeatX: 1, repeatY: 1, srgb: true, anisotropy: maxAniso });
+}
+
+export function createWindowEmissiveTexture(maxAniso = 4) {
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  const rng = mulberry(7727);
+
+  ctx.fillStyle = '#3B342B';
+  ctx.fillRect(0, 0, size, size);
+
+  const cols = 8;
+  const rows = 4;
+  const cw = size / cols;
+  const rh = size / rows;
+  for (let r = 0; r < rows; r += 1) {
+    for (let c = 0; c < cols; c += 1) {
+      const lit = rng();
+      if (lit > 0.28) {
+        const v = 212 + Math.floor(rng() * 38);
+        ctx.fillStyle = `rgb(${v},${Math.round(v * 0.78)},${Math.round(v * 0.44)})`;
+      } else {
+        ctx.fillStyle = '#564C3F';
+      }
+      ctx.fillRect(c * cw + 3, r * rh + 6, cw - 6, rh - 12);
+    }
+  }
+  return finalizeTexture(canvas, { repeatX: 1, repeatY: 1, srgb: true, anisotropy: maxAniso });
+}
+
 export function createTextureBundle(maxAniso = 4) {
   return {
     terrain: createTerrainDetailTexture(maxAniso),
@@ -304,6 +368,8 @@ export function createTextureBundle(maxAniso = 4) {
     timber: createTimberTexture(maxAniso),
     roof: createRoofTileTexture(maxAniso),
     plaza: createPlazaMosaicTexture(maxAniso),
+    glassFacade: createGlassFacadeTexture(maxAniso),
+    windowGrid: createWindowEmissiveTexture(maxAniso),
     shadow: createContactShadowTexture(),
     footpath: createFootpathTexture(),
   };

@@ -1,7 +1,7 @@
 // Hidden Architect Parameters Matrix — invisible to citizens unless deduced
 // through statistical changepoint audits by high-IQ researchers.
 
-export const PARAM_CATEGORIES = ['economy', 'climate', 'society', 'cognition'];
+export const PARAM_CATEGORIES = ['economy', 'climate', 'society', 'cognition', 'immersion'];
 
 export const PARAM_DEFS = [
   // Economy
@@ -28,6 +28,12 @@ export const PARAM_DEFS = [
   { key: 'freeWillAutonomy', category: 'cognition', min: 0.2, max: 2.0, step: 0.05, default: 1.65, unit: '×' },
   { key: 'empathyBaseline', category: 'cognition', min: 0.2, max: 2.0, step: 0.05, default: 1.0, unit: '×' },
   { key: 'medicalLongevity', category: 'cognition', min: 0.6, max: 2.0, step: 0.05, default: 1.1, unit: '×' },
+
+  // Immersion & Collective Work (Real-Life Reality Veil)
+  { key: 'simulationVeil', category: 'immersion', min: 0, max: 100, step: 5, default: 90, unit: '%' },
+  { key: 'collectiveFocus', category: 'immersion', min: 0, max: 100, step: 5, default: 70, unit: '%' },
+  { key: 'ideaDiffusionRate', category: 'immersion', min: 0.4, max: 2.2, step: 0.1, default: 1.2, unit: '×' },
+  { key: 'curiosityDrive', category: 'immersion', min: 0.4, max: 2.0, step: 0.1, default: 1.25, unit: '×' },
 ];
 
 export const PARAM_MAP = Object.fromEntries(PARAM_DEFS.map((d) => [d.key, d]));
@@ -53,6 +59,10 @@ export const WORLD_PRESETS = [
       freeWillAutonomy: 1.65,
       empathyBaseline: 1.0,
       medicalLongevity: 1.1,
+      simulationVeil: 90,
+      collectiveFocus: 70,
+      ideaDiffusionRate: 1.2,
+      curiosityDrive: 1.25,
     },
   },
   {
@@ -75,6 +85,10 @@ export const WORLD_PRESETS = [
       freeWillAutonomy: 1.9,
       empathyBaseline: 1.15,
       medicalLongevity: 1.75,
+      simulationVeil: 75,
+      collectiveFocus: 75,
+      ideaDiffusionRate: 1.5,
+      curiosityDrive: 1.5,
     },
   },
   {
@@ -97,6 +111,10 @@ export const WORLD_PRESETS = [
       freeWillAutonomy: 1.4,
       empathyBaseline: 0.85,
       medicalLongevity: 0.85,
+      simulationVeil: 85,
+      collectiveFocus: 65,
+      ideaDiffusionRate: 1.1,
+      curiosityDrive: 1.2,
     },
   },
   {
@@ -119,6 +137,10 @@ export const WORLD_PRESETS = [
       freeWillAutonomy: 1.45,
       empathyBaseline: 0.75,
       medicalLongevity: 0.95,
+      simulationVeil: 85,
+      collectiveFocus: 55,
+      ideaDiffusionRate: 1.0,
+      curiosityDrive: 1.1,
     },
   },
   {
@@ -141,6 +163,10 @@ export const WORLD_PRESETS = [
       freeWillAutonomy: 1.55,
       empathyBaseline: 0.45,
       medicalLongevity: 1.0,
+      simulationVeil: 65,
+      collectiveFocus: 45,
+      ideaDiffusionRate: 1.4,
+      curiosityDrive: 1.1,
     },
   },
   {
@@ -163,6 +189,36 @@ export const WORLD_PRESETS = [
       freeWillAutonomy: 1.75,
       empathyBaseline: 1.7,
       medicalLongevity: 1.85,
+      simulationVeil: 95,
+      collectiveFocus: 80,
+      ideaDiffusionRate: 1.6,
+      curiosityDrive: 1.6,
+    },
+  },
+  {
+    id: 'real_life_think_tank',
+    params: {
+      taxRate: 30,
+      interestRate: 3.0,
+      ubiLevel: 40,
+      automationRate: 52,
+      housingPressure: 0.95,
+      carbonSensitivity: 0.9,
+      cleanEnergyYield: 1.5,
+      resourceScarcity: 0.85,
+      solarCycleScale: 1.0,
+      algoPolarization: 20,
+      misinfoNoise: 12,
+      surveillanceLevel: 16,
+      ruleOfLawStrength: 1.35,
+      cognitiveMultiplier: 1.9,
+      freeWillAutonomy: 1.85,
+      empathyBaseline: 1.35,
+      medicalLongevity: 1.35,
+      simulationVeil: 100,
+      collectiveFocus: 90,
+      ideaDiffusionRate: 1.7,
+      curiosityDrive: 1.7,
     },
   },
 ];
@@ -205,6 +261,11 @@ export function applyWorldParamChange(sim, key, rawVal) {
 
   sim.worldParams[key] = next;
   const normDelta = Math.abs(next - prev) / Math.max(0.001, def.max - def.min);
+
+  // Under immersion category or hermetic reality veil (>= 95%), never log detectable shocks
+  if (def.category === 'immersion' || (sim.worldParams.simulationVeil ?? 90) >= 95) {
+    return true;
+  }
 
   // Record statistically detectable shift for high-IQ researchers
   if (normDelta >= 0.12) {

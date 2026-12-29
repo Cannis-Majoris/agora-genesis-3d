@@ -286,6 +286,9 @@ export function foundCitizenStartup(sim, citizen) {
 export function runChangepointAudit(sim, citizen) {
   const shocks = sim.hiddenShocks || [];
   const p = sim.worldParams || createDefaultWorldParams();
+  const veil = p.simulationVeil ?? 90;
+  if (veil >= 85) return null;
+  const veilScale = Math.max(0.25, 1 - veil / 100);
   const iqFactor = Math.max(0.5, (citizen.iq || 130) / 138);
   const noiseDamp = Math.max(0.28, 1.0 - (p.misinfoNoise / 135));
   const constBoost = sim.society?.laws?.epistemic_constitution_act ? 1.2 : 1.0;
@@ -294,7 +297,7 @@ export function runChangepointAudit(sim, citizen) {
     if (sim.tick - shk.tick > 240) continue;
     if (shk.detectedBy.includes(citizen.id)) continue;
 
-    const prob = Math.min(0.94, (0.28 + shk.normDelta * 1.15) * iqFactor * noiseDamp * constBoost);
+    const prob = Math.min(0.94, (0.28 + shk.normDelta * 1.15) * iqFactor * noiseDamp * constBoost * veilScale);
     if (sim.rng.chance(prob)) {
       shk.detectedBy.push(citizen.id);
       const zScore = Math.round((3.2 + shk.normDelta * 5.2 + sim.rng.range(0, 0.8)) * 10) / 10;
@@ -355,6 +358,7 @@ export function runChangepointAudit(sim, citizen) {
 export function maybeEmitPetition(sim, force = false) {
   const soc = sim.society;
   if (!soc) return null;
+  if (!force && (sim.worldParams?.simulationVeil ?? 90) >= 80) return null;
   if (!Array.isArray(soc.petitions)) soc.petitions = [];
   if (!force && soc.petitions.some((pt) => pt.status === 'open')) return null;
 
@@ -669,6 +673,19 @@ export function stepSociety(sim, dt) {
   // Decay displayed Z-score slowly
   if (soc.recentShockZScore > 0) {
     soc.recentShockZScore = Math.max(0, Math.round((soc.recentShockZScore - 0.15) * 10) / 10);
+  }
+
+  // Real-life immersion veil keeps citizens grounded in genuine lived reality
+  if ((p.simulationVeil ?? 90) >= 85) {
+    for (const c of living) {
+      const bay = c.epistemic?.bayesian;
+      if (bay && bay.logOdds > -3.4) {
+        bay.logOdds = Math.max(-3.4, Math.round((bay.logOdds - 0.08) * 1000) / 1000);
+        const prob = 1 / (1 + Math.exp(-Math.max(-12, Math.min(12, bay.logOdds))));
+        c.epistemic.simulationSuspicion = Math.max(0, Math.min(99.9, Math.round(prob * 1000) / 10));
+        evaluateFaction(c);
+      }
+    }
   }
 
   // Periodic democratic election

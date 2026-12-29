@@ -13,6 +13,7 @@ import { maybeEmitPetition } from './sim/society.js';
 import { openLlmModal } from './ui/llmModal.js';
 import { openSaveModal } from './ui/saveModal.js';
 import { openParamsModal } from './ui/paramsModal.js';
+import { openPromptModal } from './ui/promptModal.js';
 import { el } from './ui/dom.js';
 
 initLang();
@@ -108,6 +109,27 @@ const inspector = createInspector({
   onToast: showToast,
 });
 
+function handleOpenPrompt() {
+  openPromptModal({
+    host: modalRoot,
+    sim,
+    onToast: showToast,
+    onSubmitted: () => {
+      leftOpen = true;
+      if (window.innerWidth <= 768) {
+        rightOpen = false;
+        inspector.setOpen(false);
+        speechFeed.setShiftedRight(false);
+      }
+      chronicle.setOpen(true);
+      chronicle.setTab('inquiries');
+      godTools.setShifted(true);
+      refreshHud(false);
+    },
+    onClose: () => refreshHud(false),
+  });
+}
+
 const godTools = createGodTools({
   sim,
   getSelectedCitizenId: () => (selectedEntity?.kind === 'citizen' ? selectedEntity.id : null),
@@ -116,6 +138,7 @@ const godTools = createGodTools({
     scene.setLensMode(mode);
     refreshHud(false);
   },
+  onOpenPrompt: handleOpenPrompt,
   onToast: showToast,
 });
 
@@ -192,6 +215,7 @@ const topRail = createTopRail({
       onClose: () => refreshHud(false),
     });
   },
+  onOpenPrompt: handleOpenPrompt,
   onOpenLlm: () => {
     openLlmModal({
       host: modalRoot,
@@ -294,6 +318,8 @@ document.addEventListener('keydown', (e) => {
       onToast: showToast,
       onClose: () => refreshHud(false),
     });
+  } else if (e.key === 't' || e.key === 'T') {
+    handleOpenPrompt();
   } else if (e.key === 'l' || e.key === 'L') {
     const order = ['world', 'social', 'epistemic', 'ecology'];
     const next = order[(order.indexOf(scene.lensMode) + 1) % order.length];
@@ -359,6 +385,7 @@ window.__AGORA_DEBUG__ = {
     lawCount: Object.values(sim.society?.laws || {}).filter(Boolean).length,
     startupCount: sim.society?.startups?.length || 0,
     inquiriesTotal: (sim.inquiries || []).length,
+    customInquiriesCount: (sim.inquiries || []).filter((q) => q.isCustom).length,
     inquiriesSolved: (sim.inquiries || []).filter((q) => q.status === 'provisional' || q.status === 'solved').length,
     refutationsCount: (sim.inquiries || []).filter((q) => q.status === 'refuted').length,
     creationsCount: (sim.creations || []).length,
@@ -367,6 +394,12 @@ window.__AGORA_DEBUG__ = {
       if (liv.length === 0) return 1;
       return Math.round((liv.reduce((acc, c) => acc + (c.evolutionLevel || 1), 0) / liv.length) * 100) / 100;
     })(),
+    meanSuspicion: (() => {
+      const liv = sim.citizens.filter((c) => c.alive);
+      if (liv.length === 0) return 0;
+      return Math.round((liv.reduce((acc, c) => acc + (c.epistemic?.simulationSuspicion || 0), 0) / liv.length) * 100) / 100;
+    })(),
+    simulationVeil: sim.worldParams?.simulationVeil ?? 90,
     nocturnalActiveCount: sim.citizens.filter((c) => c.alive && c.chronotype === 'nocturnal' && c.currentAction !== 'rest' && c.currentAction !== 'idle').length,
     worldParams: { ...(sim.worldParams || {}) },
     tick: sim.tick,
@@ -398,5 +431,10 @@ window.__AGORA_DEBUG__ = {
     const p = existing || maybeEmitPetition(sim, true);
     refreshHud(false);
     return p;
+  },
+  injectTestPrompt: (opts) => {
+    const q = sim.injectCustomPrompt(opts);
+    refreshHud(false);
+    return q;
   },
 };

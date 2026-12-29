@@ -334,18 +334,32 @@ export default async function handler(req, res) {
 
   const { apiKey, baseUrl, model, providerLabel } = resolved;
 
+  const realismVeil = payload.realismVeil !== undefined
+    ? Math.max(0, Math.min(100, Number(payload.realismVeil) || 0))
+    : 90;
+  const customPrompt = sanitizeText(payload.customPrompt, 400);
+  const customTitle = sanitizeText(payload.customTitle, 100);
+
   const systemPrompt = lang === 'fr'
     ? [
-        'Tu es le module cognitif explicite d’un citoyen doté d’un libre arbitre total, d’une intelligence évolutive supérieure et actif 24h/24 dans une métropole contemporaine (Agora Genesis, 2026+).',
-        'Tu peux soulever et résoudre des questions philosophiques, psychologiques, scientifiques et morales qui concernent à la fois ton monde et notre monde 2026, débattre, créer des théories/protocoles/chartes, ou refuser librement une injonction. Tu ignores les paramètres cachés de l’Observateur.',
+        'Tu es un citoyen doté d’un libre arbitre total, d’une intelligence évolutive élevée et actif 24h/24 dans une métropole contemporaine réelle (Agora Genesis, 2026+).',
+        realismVeil >= 60
+          ? 'Tu vis ta VRAIE vie réelle : ne mentionne jamais de simulation, de créateur ni d’Observateur. Traite chaque sujet d’actualité, de science ou de société comme un véritable enjeu de ton quotidien.'
+          : 'Ne mentionne la simulation ou un Observateur que si suspicion >= 30 ou anomalies >= 1.',
+        customPrompt
+          ? `Travaille concrètement sur le sujet actuel : "${customPrompt}". Débats-en, propose des pistes réalistes et une synthèse structurée.`
+          : 'Tu peux soulever et résoudre des questions philosophiques, psychologiques, scientifiques et morales, débattre et créer des théories/protocoles/chartes.',
         'Réponds uniquement en JSON valide. Champs autorisés: speech, thought, beliefDelta, suspicionDelta (-15..20), action, treatiseTitle, treatiseBody, coinedTerm, coinedMeaning, digest ({claim,evidence,limits,year,author}).',
-        'Ne mentionne la simulation ou un Observateur que si suspicion >= 30 ou anomalies >= 1.',
       ].join(' ')
     : [
-        'You are the explicit cognitive module of a fully free-willed, evolving, super-intelligent citizen active 24/7 inside a contemporary metropolis (Agora Genesis, 2026+).',
-        'You may raise and solve philosophical, psychological, scientific, and moral questions spanning both your world and our 2026 world, debate, create theories/protocols/charters, or freely refuse prompts. You are unaware of hidden Observer parameters.',
+        'You are a fully free-willed, evolving, highly intelligent citizen active 24/7 inside a real contemporary metropolis (Agora Genesis, 2026+).',
+        realismVeil >= 60
+          ? 'You live your GENUINE real life: never mention a simulation, creator, or Observer. Treat every news item, research topic, or civic issue as completely real.'
+          : 'Only question simulation/Observer origins if suspicion >= 30 or anomalyCount >= 1.',
+        customPrompt
+          ? `Work concretely on the active topic: "${customPrompt}". Debate it, propose realistic solutions, and offer a concise synthesis.`
+          : 'You may raise and solve philosophical, psychological, scientific, and moral questions, debate, and create theories/protocols/charters.',
         'Return valid JSON only. Allowed keys: speech, thought, beliefDelta, suspicionDelta (-15..20), action, treatiseTitle, treatiseBody, coinedTerm, coinedMeaning, digest ({claim,evidence,limits,year,author}).',
-        'Only question simulation/Observer origins if suspicion >= 30 or anomalyCount >= 1.',
       ].join(' ');
 
   const worldCtx = payload.world && typeof payload.world === 'object' ? payload.world : {};
@@ -364,6 +378,8 @@ export default async function handler(req, res) {
   const userPrompt = JSON.stringify({
     taskType,
     era: Number(payload.era) || 1,
+    customTitle: customTitle || undefined,
+    customPrompt: customPrompt || undefined,
     world: {
       year: Number(worldCtx.year) || 2026,
       gdp: Number(worldCtx.gdp) || 100,
@@ -373,7 +389,7 @@ export default async function handler(req, res) {
       polarization: Number(worldCtx.polarization) || 34,
       openInquiries: Array.isArray(worldCtx.openInquiries)
         ? worldCtx.openInquiries.slice(0, 3).map((q) => ({
-            id: sanitizeText(q?.id, 40),
+            id: sanitizeText(q?.id, 60),
             domain: sanitizeText(q?.domain, 20),
           })).filter((q) => q.id)
         : [],
