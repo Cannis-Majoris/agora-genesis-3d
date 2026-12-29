@@ -117,7 +117,7 @@ export function computeBiomassRatio(world) {
   return maxSum > 0 ? Math.max(0, Math.min(1, sum / maxSum)) : 1;
 }
 
-export function computeClimate(world, tick = 0) {
+export function computeClimate(world, tick = 0, warmingAnomaly = 1.32) {
   const season = getSeason(world.day);
   world.season = season;
   world.solarDeclination = SEASON_DECLINATION[season] ?? 0;
@@ -130,8 +130,9 @@ export function computeClimate(world, tick = 0) {
     : world.ecologyPulse?.kind === 'bloom' && world.ecologyPulse.remaining > 0
       ? 2.0
       : 0;
+  const warmingOffset = (Number(warmingAnomaly) || 1.32) - 1.32;
 
-  world.temperature = Math.round((baseTemp + diurnal + weatherOffset + pulseOffset) * 10) / 10;
+  world.temperature = Math.round((baseTemp + diurnal + weatherOffset + pulseOffset + warmingOffset) * 10) / 10;
 
   const baseWind = world.weather === 'storm'
     ? 2.1
@@ -212,7 +213,7 @@ export function stepEcology(sim, dt) {
     }
   }
 
-  computeClimate(world, sim.tick);
+  computeClimate(world, sim.tick, sim.society?.warmingAnomaly ?? 1.32);
   decayTrafficGrid(world, dt);
 
   // Subtle fertility recovery & drought/bloom drift

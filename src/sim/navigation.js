@@ -8,7 +8,7 @@ import {
 import { getTrafficAt, recordFootTraffic } from './ecology.js';
 
 export function getActiveBridges(sim) {
-  const bridges = [
+  return [
     {
       id: 'bridge_south',
       kind: 'timber',
@@ -17,18 +17,15 @@ export function getActiveBridges(sim) {
       halfWidth: 1.15,
       span: getRiverHalfWidth(2) + 2.4,
     },
-  ];
-  if (sim.techState?.masonry_roads?.discovered) {
-    bridges.push({
+    {
       id: 'bridge_north',
       kind: 'stone',
       x: getRiverCenterX(-12),
       z: -12,
       halfWidth: 1.35,
       span: getRiverHalfWidth(-12) + 2.6,
-    });
-  }
-  return bridges;
+    },
+  ];
 }
 
 export function isOnBridge(sim, x, z) {
@@ -105,10 +102,11 @@ export function computeSteeredStep(sim, c, dt) {
     const b = sim.buildings[i];
     if (b.stage !== 'complete' || b.id === c.targetRef) continue;
     if (b.type === 'road' || b.type === 'plaza' || b.type === 'farm' || b.type === 'campfire') continue;
+    const clearance = b.radius * 0.88 + 0.55;
+    if (Math.hypot(goalX - b.x, goalZ - b.z) < clearance + 0.35) continue;
     const bx = c.x - b.x;
     const bz = c.z - b.z;
     const bd = Math.hypot(bx, bz);
-    const clearance = b.radius * 0.88 + 0.55;
     if (bd > 0.001 && bd < clearance) {
       const push = (clearance - bd) * 1.6;
       avoidX += (bx / bd) * push;

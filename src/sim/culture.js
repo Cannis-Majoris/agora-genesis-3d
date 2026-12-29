@@ -1,14 +1,14 @@
 export const MEME_TEMPLATES = [
-  { id: 'hearth_compact', trigger: 'social' },
-  { id: 'law_of_the_bank', trigger: 'ecology' },
-  { id: 'winter_vigil', trigger: 'winter' },
-  { id: 'stone_memory', trigger: 'build' },
-  { id: 'archive_oath', trigger: 'tech' },
-  { id: 'sky_clock', trigger: 'research' },
-  { id: 'forty_second_loom', trigger: 'anomaly' },
-  { id: 'straight_wall_omen', trigger: 'boundary' },
-  { id: 'quantized_measure', trigger: 'experiment' },
-  { id: 'silent_watcher', trigger: 'whisper' },
+  { id: 'post_labor_ethic', trigger: 'social' },
+  { id: 'open_weights_oath', trigger: 'tech' },
+  { id: 'carbon_debt', trigger: 'ecology' },
+  { id: 'housing_right', trigger: 'winter' },
+  { id: 'algorithmic_fatigue', trigger: 'build' },
+  { id: 'alignment_imperative', trigger: 'research' },
+  { id: 'sovereign_mind', trigger: 'whisper' },
+  { id: 'changepoint_omen', trigger: 'changepoint' },
+  { id: 'civic_commons', trigger: 'anomaly' },
+  { id: 'forty_second_loom', trigger: 'experiment' },
 ];
 
 export const DECREE_IDS = [

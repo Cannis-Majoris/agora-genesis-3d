@@ -23,7 +23,7 @@ import { translateRichEntry } from '../i18n/index.js';
 
 const MAX_CITIZENS = 64;
 const MAX_WARM_LIGHTS = 6;
-const MAX_SPEECH_MARKERS = 4;
+const MAX_SPEECH_MARKERS = 6;
 const MAX_SMOKE = 48;
 const MAX_FIREFLIES = 28;
 const MAX_BIRDS = 24;
@@ -98,7 +98,7 @@ export class AgoraScene {
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.08;
+    this.renderer.toneMappingExposure = 1.12;
     this.updateSize();
   }
 
@@ -989,8 +989,8 @@ export class AgoraScene {
       this.resMeshes[key].instanceMatrix.needsUpdate = true;
     }
 
-    // 9. Buildings & Era III Stone Bridge
-    if (!this.stoneBridgeMesh && sim.techState?.masonry_roads?.discovered) {
+    // 9. Buildings & North Stone Bridge (always available in contemporary metropolis)
+    if (!this.stoneBridgeMesh) {
       this.stoneBridgeMesh = createStoneBridge(getRiverCenterX(-12), -12, WATER_LEVEL, this.mats);
       this.scene.add(this.stoneBridgeMesh);
     }
@@ -998,6 +998,12 @@ export class AgoraScene {
     const aliveBIds = new Set();
     const litCandidates = [];
     const smokeEmitters = [];
+    const litTypes = new Set([
+      'apartment', 'parliament', 'university', 'hospital', 'exchange',
+      'datacenter', 'media_hub', 'avenue', 'plaza', 'climate_lab',
+      'fusion_plant', 'observatory', 'telemetry_tower',
+      'campfire', 'house', 'road', 'library', 'power_station',
+    ]);
     for (const b of sim.buildings) {
       aliveBIds.add(b.id);
       let g = this.buildingMeshes.get(b.id);
@@ -1018,13 +1024,18 @@ export class AgoraScene {
       if (dn) dn.visible = b.stage === 'complete';
 
       if (b.stage === 'complete') {
-        if (['campfire', 'house', 'road', 'plaza', 'library', 'observatory', 'power_station', 'telemetry_tower'].includes(b.type)) {
+        if (litTypes.has(b.type)) {
           litCandidates.push(b);
         }
         if (b.type === 'campfire') smokeEmitters.push({ x: b.x, y: b.y + 0.9, z: b.z });
         else if (b.type === 'house') smokeEmitters.push({ x: b.x + 0.68, y: b.y + 3.0, z: b.z - 0.35 });
         else if (b.type === 'workshop') smokeEmitters.push({ x: b.x + 0.95, y: b.y + 3.4, z: b.z - 0.65 });
         else if (b.type === 'power_station') smokeEmitters.push({ x: b.x - 1.05, y: b.y + 4.2, z: b.z - 0.55 });
+        else if (b.type === 'datacenter') smokeEmitters.push({ x: b.x, y: b.y + 3.05, z: b.z - 0.35 });
+        else if (b.type === 'fusion_plant') smokeEmitters.push({ x: b.x - 1.45, y: b.y + 3.7, z: b.z - 1.05 });
+        else if (b.type === 'apartment') smokeEmitters.push({ x: b.x - 0.2, y: b.y + 4.75, z: b.z - 0.15 });
+        else if (b.type === 'exchange') smokeEmitters.push({ x: b.x, y: b.y + 5.2, z: b.z - 0.1 });
+        else if (b.type === 'hospital') smokeEmitters.push({ x: b.x + 0.9, y: b.y + 2.85, z: b.z - 0.4 });
       }
     }
     for (const [id, g] of this.buildingMeshes.entries()) {
@@ -1189,7 +1200,11 @@ export class AgoraScene {
       // Articulated swinging/gesturing arms
       const sinH = Math.sin(c.heading);
       const cosH = Math.cos(c.heading);
-      const isGesturing = c.currentAction === 'debate_plaza' || c.currentAction === 'build' || c.currentAction === 'run_experiment';
+      const isGesturing = [
+        'debate_plaza', 'build', 'run_experiment',
+        'protest_plaza', 'draft_bill', 'statistical_audit', 'work_research',
+        'raise_inquiry', 'solve_inquiry', 'self_learn',
+      ].includes(c.currentAction);
       const swingL = isMoving ? Math.sin(c.walkPhase) * 0.58 : isGesturing ? -0.95 + Math.sin(sim.simTime * 5 + cIdx) * 0.28 : 0.08;
       const swingR = isMoving ? -Math.sin(c.walkPhase) * 0.58 : isGesturing ? -1.1 - Math.sin(sim.simTime * 5 + cIdx) * 0.28 : 0.08;
       const armOffset = 0.24 * ageScale;
@@ -1232,8 +1247,8 @@ export class AgoraScene {
       this.tempObj.updateMatrix();
       this.citizenShadows.setMatrixAt(cIdx, this.tempObj.matrix);
 
-      const tunicHex = WORLD_PALETTE.citizenTunics[c.vocation] || WORLD_PALETTE.citizenTunics.forager;
-      const mantleHex = WORLD_PALETTE.citizenMantles[c.vocation] || WORLD_PALETTE.citizenMantles.forager;
+      const tunicHex = WORLD_PALETTE.citizenTunics[c.vocation] || WORLD_PALETTE.citizenTunics.ai_researcher;
+      const mantleHex = WORLD_PALETTE.citizenMantles[c.vocation] || WORLD_PALETTE.citizenMantles.ai_researcher;
       const pipHex = WORLD_PALETTE.factionMarkers[c.epistemic.faction] || WORLD_PALETTE.factionMarkers.none;
       this.citizenBodies.setColorAt(cIdx, this.tempColor.setHex(tunicHex));
       this.citizenMantles.setColorAt(cIdx, this.tempColor.setHex(mantleHex));
@@ -1344,8 +1359,10 @@ export class AgoraScene {
       el.style.left = `${sx}px`;
       el.style.top = `${sy}px`;
       el.dataset.kind = c.speech.kind || 'social';
-      const txt = c.speech.rawText || translateRichEntry(c.speech);
-      el.textContent = txt.length > 56 ? `${txt.slice(0, 53)}...` : txt;
+      const bodyTxt = c.speech.rawText || translateRichEntry(c.speech);
+      const speaker = c.givenName || '';
+      const txt = speaker && !bodyTxt.startsWith(speaker) ? `${speaker}: ${bodyTxt}` : bodyTxt;
+      el.textContent = txt.length > 74 ? `${txt.slice(0, 71)}...` : txt;
     }
   }
 
@@ -1375,7 +1392,11 @@ export class AgoraScene {
 
     if (this.lensMode === 'social') {
       const seen = new Set();
+      const plaza = sim.buildings.find((b) => b.type === 'plaza' || b.type === 'parliament');
       for (const c of living) {
+        if (plaza && (c.currentAction === 'protest_plaza' || c.currentAction === 'draft_bill')) {
+          addSeg(c.x, c.y + 1.15, c.z, plaza.x, plaza.y + 2.1, plaza.z, c.currentAction === 'protest_plaza' ? WORLD_PALETTE.linkRival : WORLD_PALETTE.linkAlly);
+        }
         for (const r of Object.values(c.relationships || {})) {
           if (r.kind !== 'ally' && r.kind !== 'kin' && r.kind !== 'mentor' && r.kind !== 'rival') continue;
           const o = livingMap.get(r.targetId);
@@ -1396,12 +1417,20 @@ export class AgoraScene {
       const activeExps = getActiveExperiments(sim);
       const expTarget = activeExps[0] ? getExperimentTargetCoords(sim, activeExps[0]) : null;
       const obs = sim.buildings.find((b) => b.stage === 'complete' && (b.type === 'observatory' || b.type === 'telemetry_tower'));
+      const dc = sim.buildings.find((b) => b.stage === 'complete' && (b.type === 'datacenter' || b.type === 'university'));
+      const plaza = sim.buildings.find((b) => b.stage === 'complete' && b.type === 'plaza');
 
       for (const c of living) {
-        if (c.epistemic.simulationSuspicion >= 20 || c.epistemic.anomalyCount > 0) {
+        if ((c.currentAction === 'raise_inquiry' || c.currentAction === 'solve_inquiry') && (dc || plaza)) {
+          const tgt = dc || plaza;
+          addSeg(c.x, c.y + 1.25, c.z, tgt.x, tgt.y + 2.3, tgt.z, WORLD_PALETTE.linkAlly);
+        } else if (c.currentAction === 'statistical_audit' && dc) {
+          addSeg(c.x, c.y + 1.25, c.z, dc.x, dc.y + 2.6, dc.z, WORLD_PALETTE.beamEpistemic);
+        } else if (c.epistemic.simulationSuspicion >= 20 || c.epistemic.anomalyCount > 0) {
           if (mono) addSeg(c.x, c.y + 1.25, c.z, mono.x, mono.y + 3.2, mono.z, WORLD_PALETTE.linkRival);
           else if (expTarget) addSeg(c.x, c.y + 1.25, c.z, expTarget.x, 2.2, expTarget.z, WORLD_PALETTE.beamEpistemic);
           else if (obs) addSeg(c.x, c.y + 1.25, c.z, obs.x, obs.y + 2.8, obs.z, WORLD_PALETTE.beamEpistemic);
+          else if (dc) addSeg(c.x, c.y + 1.25, c.z, dc.x, dc.y + 2.4, dc.z, WORLD_PALETTE.beamEpistemic);
         }
       }
     }

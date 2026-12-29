@@ -140,7 +140,58 @@ async function run() {
     assert.equal(bad, null);
   }
 
-  console.log('api/think.js tests PASSED (9/9 assertions).');
+  // 8. Inquiry synthesis task & solve_inquiry action accepted cleanly
+  {
+    const out = validateLlmOutput({
+      action: 'solve_inquiry',
+      speech: 'Synthèse entre autonomie et bien commun.',
+      thought: 'Évaluation philosophique et morale.',
+    });
+    assert.equal(out.action, 'solve_inquiry');
+    const res = createMockRes();
+    await handler({
+      method: 'POST',
+      body: {
+        lang: 'fr',
+        taskType: 'inquiry_synthesis',
+        citizen: { name: 'Aline Valen', evolutionLevel: 3 },
+        world: { openInquiries: [{ domain: 'philosophical', id: 'free_will_vs_determinism' }] },
+      },
+    }, res);
+    assert.equal(res.statusCode, 200);
+    assert.equal(res.getJson().mode, 'fallback');
+  }
+
+  // 9. Generational digest schema validation & compact Micro-RAG payload acceptance
+  {
+    const out = validateLlmOutput({
+      speech: 'Synthèse générationnelle.',
+      digest: {
+        claim: 'Autonomie et alignement sont complémentaires.',
+        evidence: '3 expériences convergentes',
+        limits: 'Sensible au bruit de désinformation',
+        year: 2027,
+        author: 'Aline Valen',
+      },
+    });
+    assert.equal(out.digest.claim, 'Autonomie et alignement sont complémentaires.');
+    assert.equal(out.digest.year, 2027);
+    const res = createMockRes();
+    await handler({
+      method: 'POST',
+      body: {
+        lang: 'fr',
+        taskType: 'inquiry_synthesis',
+        citizen: { name: 'Aline Valen', evolutionLevel: 4 },
+        generationalDigests: [out.digest],
+        world: { gdp: 112, gini: 0.31, inflation: 2.6, co2Ppm: 429, polarization: 38 },
+      },
+    }, res);
+    assert.equal(res.statusCode, 200);
+    assert.equal(res.getJson().mode, 'fallback');
+  }
+
+  console.log('api/think.js tests PASSED (15/15 assertions).');
 }
 
 run().catch((err) => {

@@ -116,6 +116,7 @@ export function createInspector({ sim, scene, onSelectCitizen, onClose, onToast 
       },
     });
 
+    const startupLabel = c.startupName ? `${c.startupName}` : (c.employed === false ? t('lab.unemployed') : t('lab.employed'));
     // Identity summary header (always shown)
     bodyEl.appendChild(
       el('div', { className: 'section-block' }, [
@@ -127,15 +128,18 @@ export function createInspector({ sim, scene, onSelectCitizen, onClose, onToast 
           followBtn,
         ]),
         el('div', { className: 'kv-grid' }, [
-          createKvItem(t('inspector.lineage'), c.lineage),
-          createKvItem(t('inspector.parents'), c.parentNames.length > 0 ? c.parentNames.join(', ') : t('inspector.founders')),
+          createKvItem(t('lab.iq'), String(Math.round(c.iq ?? c.baseIq ?? 135))),
+          createKvItem(t('lab.evolutionLabel'), `${c.evolutionLevel || 1} · ${t(`evolution.${c.evolutionLevel || 1}`)}`),
+          createKvItem(t('lab.chronotypeLabel'), t(`chronotypes.${c.chronotype || 'diurnal'}`)),
+          createKvItem(t('lab.wealth'), `${Math.round(c.wealth ?? 40)}k€`),
+          createKvItem(t('lab.ideology'), t(`ideologies.${c.ideology || 'social_democrat'}`)),
+          createKvItem(t('lab.status'), startupLabel),
+          createKvItem(t('lab.solvedLabel'), String(c.problemsSolved || 0)),
+          createKvItem(t('lab.creationsLabel'), String(c.creationsAuthored || 0)),
+          createKvItem(t('lab.dissent'), `${Math.round(c.dissent ?? 0)}%`),
           createKvItem(t('inspector.faction'), t(`factions.${c.epistemic.faction}`)),
           createKvItem(t('inspector.action'), t(`actions.${c.currentAction}`)),
-          createKvItem(t('inspector.location'), `${Math.round(c.x * 10) / 10}, ${Math.round(c.z * 10) / 10}`),
-          createKvItem(
-            t('inspector.inventory'),
-            Object.entries(c.inventory).filter(([, v]) => v > 0).map(([k, v]) => `${t(`resources.${k}`)}:${v}`).join(' ') || t('common.none')
-          ),
+          createKvItem(t('inspector.lineage'), c.lineage),
         ]),
       ])
     );
@@ -167,6 +171,15 @@ export function createInspector({ sim, scene, onSelectCitizen, onClose, onToast 
                 el('span', { className: 'mono tabular', text: String(sc.score) }),
               ])
             ),
+          ])
+        );
+      }
+
+      if (c.values && typeof c.values === 'object') {
+        bodyEl.appendChild(
+          el('div', { className: 'section-block' }, [
+            el('div', { className: 'section-heading', text: t('lab.valuesTitle') }),
+            ...Object.entries(c.values).map(([k, v]) => createBarRow(t(`values.${k}`), v * 100, 100, k === 'autonomy' || k === 'truth' ? 'ok' : 'accent')),
           ])
         );
       }
@@ -389,7 +402,7 @@ export function createInspector({ sim, scene, onSelectCitizen, onClose, onToast 
           createKvItem(t('buildings.inspector.tier'), `${b.upgradeTier}/5`),
           createKvItem(t('buildings.inspector.era'), String(b.eraRequired)),
           createKvItem(t('buildings.inspector.pos'), `${b.x}, ${b.z}`),
-          ...(b.type === 'library'
+          ...(b.type === 'library' || b.type === 'university'
             ? [createKvItem(t('buildings.inspector.archiveCount'), String(sim.archive.length))]
             : []),
         ]),

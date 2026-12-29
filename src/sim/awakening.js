@@ -11,6 +11,8 @@ export const ANOMALY_WEIGHTS = {
   unattributed_whisper: 18,
   quantized_constants: 22,
   experiment_replication: 20,
+  statistical_changepoint: 24,
+  perturbation_response: 25,
 };
 
 export const BAYESIAN_LR = {
@@ -22,6 +24,8 @@ export const BAYESIAN_LR = {
   unattributed_whisper: 4.8,
   quantized_constants: 6.5,
   experiment_replication: 5.8,
+  statistical_changepoint: 6.2,
+  perturbation_response: 6.8,
 };
 
 function sigmoid(x) {
@@ -41,8 +45,17 @@ function syncPosterior(citizen) {
 export function evaluateFaction(citizen) {
   const s = citizen.epistemic.simulationSuspicion;
   const a = citizen.epistemic.anomalyCount;
+  const fp = citizen.epistemic.falsePositives || 0;
+  const vc = citizen.epistemic.verifiedChangepoints || 0;
   const cur = citizen.traits.curiosity;
   const skep = citizen.traits.skepticism;
+
+  if (fp >= 1 && vc === 0 && (citizen.iq || 140) < 190) {
+    citizen.epistemic.faction = 'conspiracist';
+    citizen.coreBeliefKey = 'sim.beliefConspiracist';
+    citizen.epistemic.activeHypothesisKey = 'anomalies.statistical_changepoint.desc';
+    return;
+  }
 
   if (a === 0 && s < 12) {
     citizen.epistemic.faction = 'none';
@@ -54,7 +67,7 @@ export function evaluateFaction(citizen) {
     citizen.epistemic.faction = 'simulationist';
     citizen.coreBeliefKey = 'sim.beliefSimulationist';
     citizen.epistemic.activeHypothesisKey = 'anomalies.quantized_constants.desc';
-  } else if (a >= 1 && (cur > 0.5 || citizen.skills.scholarship > 20 || s >= 18)) {
+  } else if (a >= 1 && (cur > 0.5 || (citizen.skills.ai_science || citizen.skills.scholarship || 0) > 20 || s >= 18)) {
     citizen.epistemic.faction = 'empiricist';
     citizen.coreBeliefKey = 'sim.beliefEmpiricist';
     citizen.epistemic.activeHypothesisKey = citizen.epistemic.witnessedAnomalies[0]
@@ -76,18 +89,20 @@ export function recordAnomaly(sim, citizen, type, details = {}) {
     citizen.epistemic.bayesian = createBayesianState(citizen.traits);
   }
 
-  // Cooldown for repeated identical anomaly types
   const existing = citizen.epistemic.witnessedAnomalies.find(
     (item) => item.type === type && sim.tick - item.tick < 60
   );
-  if (existing && type !== 'unattributed_whisper' && type !== 'monolith_artifact' && type !== 'experiment_replication') {
+  if (existing && type !== 'unattributed_whisper' && type !== 'monolith_artifact' && type !== 'experiment_replication' && type !== 'statistical_changepoint' && type !== 'perturbation_response') {
     return false;
   }
 
   const prevSusp = citizen.epistemic.simulationSuspicion;
   const lr = BAYESIAN_LR[type] || 2.5;
   const curiosityFactor = 0.65 + citizen.traits.curiosity * 0.7;
-  const educationFactor = 0.7 + (citizen.skills.scholarship / 100) * 0.6 + (sim.era - 1) * 0.08;
+  const iqBoost = Math.max(0.75, Math.min(1.8, (citizen.iq || 132) / 120));
+  const noiseDamp = Math.max(0.55, 1.0 - ((sim.worldParams?.misinfoNoise ?? 22) / 240));
+  const skillVal = citizen.skills?.ai_science ?? citizen.skills?.scholarship ?? 20;
+  const educationFactor = (0.7 + (skillVal / 100) * 0.6 + (sim.era - 1) * 0.08) * iqBoost * noiseDamp;
   const skepticismDamp = type === 'time_jump' || type === 'weather_shift'
     ? Math.max(0.55, 1.15 - citizen.traits.skepticism * 0.45)
     : 1.0;
@@ -146,6 +161,8 @@ export function recordAnomaly(sim, citizen, type, details = {}) {
   else if (type === 'unattributed_whisper') memKey = 'sim.whisperMemory';
   else if (type === 'quantized_constants') memKey = 'sim.quantizedFinding';
   else if (type === 'experiment_replication') memKey = 'sim.experimentReplicated';
+  else if (type === 'statistical_changepoint') memKey = 'sim.changepointDetected';
+  else if (type === 'perturbation_response') memKey = 'sim.perturbationDetected';
 
   addMemory(citizen, {
     tick: sim.tick,
@@ -167,13 +184,15 @@ export function recordAnomaly(sim, citizen, type, details = {}) {
     kind: 'anomaly',
     expiresTick: sim.tick + 18,
   };
+  sim.recordSpeech?.(citizen, citizen.speech);
 
   // Coin awakening meme occasionally
   if (sim.rng.chance(0.28) && citizen.traits.creativity > 0.45) {
     const trigger = type === 'world_boundary' ? 'boundary'
       : type === 'unattributed_whisper' ? 'whisper'
         : type === 'experiment_replication' ? 'experiment'
-          : 'anomaly';
+          : type === 'statistical_changepoint' ? 'changepoint'
+            : 'anomaly';
     coinMeme(sim, citizen, trigger);
   }
 
@@ -214,6 +233,9 @@ export function authorAwakeningTreatise(sim, citizen, triggerType, x, z) {
   if (triggerType === 'world_boundary') {
     titleKey = 'sim.treatises.edgeTitle';
     bodyKey = 'sim.treatises.edgeBody';
+  } else if (triggerType === 'statistical_changepoint') {
+    titleKey = 'sim.treatises.changepointTitle';
+    bodyKey = 'sim.treatises.changepointBody';
   } else if (triggerType === 'quantized_constants' || triggerType === 'experiment_replication') {
     titleKey = 'sim.treatises.quantizedTitle';
     bodyKey = 'sim.treatises.quantizedBody';

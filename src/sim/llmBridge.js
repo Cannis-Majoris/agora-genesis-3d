@@ -17,6 +17,7 @@ const DEFAULT_CONFIG = {
 const PRIORITY_MAP = {
   user_chat: 100,
   anomaly_analysis: 80,
+  inquiry_synthesis: 68,
   plaza_debate: 60,
   invention: 55,
   reflection: 35,
@@ -70,6 +71,10 @@ export function createLlmBridge(onUpdate) {
   let lastStatus = 'idle';
   let lastReason = '';
 
+  const semanticCache = new Map();
+  let cacheHits = 0;
+  let skippedRoutine = 0;
+
   const pruneWindow = () => {
     const cutoff = Date.now() - 60000;
     while (callTimestamps.length > 0 && callTimestamps[0] < cutoff) {
@@ -89,6 +94,8 @@ export function createLlmBridge(onUpdate) {
       queued: queue.length,
       sent: sentCount,
       fallbacks: fallbackCount,
+      cacheHits,
+      skippedRoutine,
       rateLimitPerMin: config.rateLimitPerMin,
       windowUsed: callTimestamps.length,
       lastStatus,
@@ -96,7 +103,7 @@ export function createLlmBridge(onUpdate) {
     };
   }
 
-  function applyResult(sim, job, data) {
+  function applyResult(sim, job, data, fromCache = false) {
     const c = sim.citizens.find((item) => item.id === job.citizenId && item.alive);
     if (!c) return;
 
@@ -108,9 +115,17 @@ export function createLlmBridge(onUpdate) {
       return;
     }
 
+    if (!fromCache && job.cacheKey && job.taskType !== 'user_chat') {
+      semanticCache.set(job.cacheKey, data);
+      if (semanticCache.size > 48) {
+        const oldestKey = semanticCache.keys().next().value;
+        semanticCache.delete(oldestKey);
+      }
+    }
+
     const r = data.result;
     lastStatus = 'ok';
-    lastReason = data.provider || 'llm';
+    lastReason = fromCache ? 'cache' : (data.provider || 'llm');
 
     if (typeof r.suspicionDelta === 'number' && Number.isFinite(r.suspicionDelta)) {
       const clamped = Math.max(-15, Math.min(20, r.suspicionDelta));
@@ -149,6 +164,7 @@ export function createLlmBridge(onUpdate) {
         kind: job.taskType === 'plaza_debate' ? 'debate' : job.taskType === 'anomaly_analysis' ? 'anomaly' : 'social',
         expiresTick: sim.tick + 20,
       };
+      sim.recordSpeech?.(c, c.speech);
       addMemory(c, {
         tick: sim.tick,
         year: sim.world.year,
@@ -181,6 +197,15 @@ export function createLlmBridge(onUpdate) {
     }
 
     if (typeof r.treatiseTitle === 'string' && r.treatiseTitle.trim() && typeof r.treatiseBody === 'string' && r.treatiseBody.trim()) {
+      const digest = r.digest && typeof r.digest === 'object' && r.digest.claim
+        ? r.digest
+        : {
+            claim: r.treatiseTitle.trim().slice(0, 140),
+            evidence: r.treatiseBody.trim().slice(0, 140),
+            limits: '',
+            year: sim.world.year,
+            author: c.name,
+          };
       sim.archive.unshift({
         id: `trt_${sim.nextTreatiseId++}`,
         authorId: c.id,
@@ -190,8 +215,10 @@ export function createLlmBridge(onUpdate) {
         day: sim.world.day,
         tick: sim.tick,
         kind: 'llm',
+        domain: job.context?.domain || null,
         citations: sim.archive.slice(0, 2).map((tr) => tr.id),
         citedByCount: 0,
+        digest,
         titleKey: null,
         bodyKey: null,
         params: {},
@@ -206,29 +233,69 @@ export function createLlmBridge(onUpdate) {
     notify();
   }
 
+  function buildRegimeBucket(soc) {
+    const gdpB = (soc.gdp ?? 100) < 90 ? 'low' : (soc.gdp ?? 100) > 125 ? 'high' : 'mid';
+    const polB = (soc.polarization ?? 34) > 55 ? 'pol' : 'calm';
+    const co2B = (soc.co2Ppm ?? 425) > 450 ? 'hot' : 'base';
+    return `${gdpB}-${polB}-${co2B}`;
+  }
+
   async function pump(sim) {
     if (inFlight || config.mode !== 'llm' || queue.length === 0) return;
     pruneWindow();
-    if (callTimestamps.length >= config.rateLimitPerMin) return;
 
     queue.sort((a, b) => b.priority - a.priority);
     const job = queue.shift();
+    const soc = sim.society || {};
+
+    if (job.taskType !== 'user_chat') {
+      const lang = getLang();
+      const regime = buildRegimeBucket(soc);
+      job.cacheKey = `${job.taskType}:${job.context?.inquiryId || job.context?.anomalyType || 'gen'}:${job.context?.stance || 'any'}:${regime}:${lang}`;
+    }
+
+    // Check semantic cache for non-personal syntheses/debates
+    if (job.cacheKey && job.taskType !== 'user_chat' && semanticCache.has(job.cacheKey)) {
+      cacheHits += 1;
+      applyResult(sim, job, semanticCache.get(job.cacheKey), true);
+      return;
+    }
+
+    if (callTimestamps.length >= config.rateLimitPerMin) {
+      queue.unshift(job);
+      return;
+    }
+
     inFlight = true;
     callTimestamps.push(Date.now());
     sentCount += 1;
     notify();
 
     try {
+      const targetDomain = job.context?.domain || null;
+      const generationalDigests = (sim.archive || [])
+        .filter((tr) => tr.digest && (!targetDomain || !tr.domain || tr.domain === targetDomain))
+        .sort((a, b) => (b.citedByCount || 0) - (a.citedByCount || 0))
+        .slice(0, 3)
+        .map((tr) => tr.digest);
+
       const payload = {
         lang: getLang(),
         taskType: job.taskType,
         era: sim.era,
         world: {
-          season: sim.world.season || 'spring',
-          temperature: Math.round(sim.world.temperature ?? 16),
-          weather: sim.world.weather || 'clear',
-          activeDecree: sim.culture?.activeDecree?.id || null,
+          year: sim.world.year,
+          gdp: Math.round(soc.gdp ?? 100),
+          gini: soc.gini ?? 0.34,
+          inflation: soc.inflation ?? 2.8,
+          co2Ppm: Math.round(soc.co2Ppm ?? 425),
+          polarization: Math.round(soc.polarization ?? 34),
+          openInquiries: (sim.inquiries || [])
+            .filter((q) => q.status === 'open')
+            .slice(0, 3)
+            .map((q) => ({ id: q.catalogId, domain: q.domain })),
         },
+        generationalDigests,
         citizen: job.citizenSnapshot,
         context: job.context,
         userMessage: job.userMessage || undefined,
@@ -247,7 +314,7 @@ export function createLlmBridge(onUpdate) {
         body: JSON.stringify(payload),
       });
       const data = await res.json();
-      applyResult(sim, job, data);
+      applyResult(sim, job, data, false);
     } catch {
       fallbackCount += 1;
       lastStatus = 'fallback';
@@ -260,15 +327,35 @@ export function createLlmBridge(onUpdate) {
 
   function enqueue(taskType, citizen, context = {}, userMessage = null) {
     if (config.mode !== 'llm') return false;
+
+    // Inflection-point routing: restrict automatic LLM calls strictly to major events
+    const isHighSignalAnomaly = taskType === 'anomaly_analysis'
+      && ['statistical_changepoint', 'perturbation_response', 'experiment_replication'].includes(context?.anomalyType);
+    const isEligible = taskType === 'user_chat'
+      || taskType === 'inquiry_synthesis'
+      || isHighSignalAnomaly
+      || Boolean(context?.highUrgency)
+      || (citizen.evolutionLevel || 1) >= 4;
+    if (!isEligible) {
+      skippedRoutine += 1;
+      return false;
+    }
+
     const priority = PRIORITY_MAP[taskType] || 30;
     if (queue.length >= 8 && priority < 80) return false;
 
     const queryTags = taskType === 'anomaly_analysis' ? ['anomaly', 'experiment'] : ['social', 'discovery'];
-    const relevant = retrieveRelevantMemories(citizen, citizen.lastReflectionTick || 0, queryTags, 4);
+    const relevant = retrieveRelevantMemories(citizen, citizen.lastReflectionTick || 0, queryTags, 3);
+    const lang = getLang();
+    const regime = buildRegimeBucket(context?.societySnapshot || {});
+    const cacheKey = taskType !== 'user_chat'
+      ? `${taskType}:${context?.inquiryId || context?.anomalyType || 'gen'}:${context?.stance || 'any'}:${regime}:${lang}`
+      : null;
 
     queue.push({
       taskType,
       priority,
+      cacheKey,
       citizenId: citizen.id,
       citizenSnapshot: {
         name: citizen.name,
@@ -276,17 +363,17 @@ export function createLlmBridge(onUpdate) {
         generation: citizen.generation,
         vocation: citizen.vocation,
         ambition: citizen.ambition || 'master_craft',
+        iq: citizen.iq || 140,
+        evolutionLevel: citizen.evolutionLevel || 1,
+        wealth: Math.round(citizen.wealth || 40),
+        employed: citizen.employed !== false,
+        ideology: citizen.ideology || 'social_democrat',
+        dissent: Math.round(citizen.dissent || 0),
         faction: citizen.epistemic.faction,
         suspicion: Math.round(citizen.epistemic.simulationSuspicion),
         anomalyCount: citizen.epistemic.anomalyCount,
         worldUnderstanding: Math.round(citizen.epistemic.worldUnderstanding),
-        mood: citizen.mood || { valence: 0.2, arousal: 0.4, stress: 0.1, awe: 0 },
         recentMemories: relevant.map((m) => m.rawText || m.key || ''),
-        traits: {
-          curiosity: Math.round(citizen.traits.curiosity * 100),
-          skepticism: Math.round(citizen.traits.skepticism * 100),
-          creativity: Math.round(citizen.traits.creativity * 100),
-        },
       },
       context,
       userMessage: userMessage ? String(userMessage).slice(0, 500) : null,

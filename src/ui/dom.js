@@ -137,6 +137,13 @@ export function svgIcon(name) {
     addSvgEl(ns, svg, 'polygon', { points: '2,5 5,5 8.5,2.5 8.5,11.5 5,9 2,9' });
     addSvgEl(ns, svg, 'line', { x1: 10.3, y1: 5, x2: 13, y2: 9 });
     addSvgEl(ns, svg, 'line', { x1: 13, y1: 5, x2: 10.3, y2: 9 });
+  } else if (name === 'sliders') {
+    addSvgEl(ns, svg, 'line', { x1: 1.5, y1: 3.5, x2: 12.5, y2: 3.5 });
+    addSvgEl(ns, svg, 'rect', { x: 4, y: 2, width: 2.5, height: 3 });
+    addSvgEl(ns, svg, 'line', { x1: 1.5, y1: 7, x2: 12.5, y2: 7 });
+    addSvgEl(ns, svg, 'rect', { x: 8.5, y: 5.5, width: 2.5, height: 3 });
+    addSvgEl(ns, svg, 'line', { x1: 1.5, y1: 10.5, x2: 12.5, y2: 10.5 });
+    addSvgEl(ns, svg, 'rect', { x: 3, y: 9, width: 2.5, height: 3 });
   }
   return svg;
 }
