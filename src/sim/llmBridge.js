@@ -1,6 +1,7 @@
 import { getLang } from '../i18n/index.js';
 import { evaluateFaction } from './awakening.js';
-import { addMemory } from './citizen.js';
+import { addMemory, retrieveRelevantMemories } from './citizen.js';
+import { coinMeme } from './culture.js';
 
 const STORAGE_KEY = 'agora_llm_config';
 
@@ -113,7 +114,7 @@ export function createLlmBridge(onUpdate) {
 
     if (typeof r.suspicionDelta === 'number' && Number.isFinite(r.suspicionDelta)) {
       const clamped = Math.max(-15, Math.min(20, r.suspicionDelta));
-      c.epistemic.simulationSuspicion = Math.max(0, Math.min(100, Math.round((c.epistemic.simulationSuspicion + clamped) * 10) / 10));
+      c.epistemic.simulationSuspicion = Math.max(0, Math.min(99.9, Math.round((c.epistemic.simulationSuspicion + clamped) * 10) / 10));
       evaluateFaction(c);
     }
 
@@ -132,6 +133,13 @@ export function createLlmBridge(onUpdate) {
       };
     }
 
+    if (typeof r.coinedTerm === 'string' && r.coinedTerm.trim() && typeof r.coinedMeaning === 'string' && r.coinedMeaning.trim()) {
+      coinMeme(sim, c, 'llm', {
+        name: r.coinedTerm.trim(),
+        meaning: r.coinedMeaning.trim(),
+      });
+    }
+
     if (typeof r.speech === 'string' && r.speech.trim()) {
       const text = r.speech.trim().slice(0, 380);
       c.speech = {
@@ -147,6 +155,7 @@ export function createLlmBridge(onUpdate) {
         day: sim.world.day,
         type: job.taskType === 'anomaly_analysis' ? 'anomaly' : 'social',
         importance: 0.85,
+        tags: ['llm', job.taskType],
         key: null,
         params: {},
         rawText: text,
@@ -181,6 +190,8 @@ export function createLlmBridge(onUpdate) {
         day: sim.world.day,
         tick: sim.tick,
         kind: 'llm',
+        citations: sim.archive.slice(0, 2).map((tr) => tr.id),
+        citedByCount: 0,
         titleKey: null,
         bodyKey: null,
         params: {},
@@ -188,6 +199,7 @@ export function createLlmBridge(onUpdate) {
         rawBody: r.treatiseBody.trim().slice(0, 900),
       });
       if (sim.archive.length > 60) sim.archive.length = 60;
+      c.treatisesAuthored = (c.treatisesAuthored || 0) + 1;
     }
 
     sim.emitChange('llm');
@@ -211,6 +223,12 @@ export function createLlmBridge(onUpdate) {
         lang: getLang(),
         taskType: job.taskType,
         era: sim.era,
+        world: {
+          season: sim.world.season || 'spring',
+          temperature: Math.round(sim.world.temperature ?? 16),
+          weather: sim.world.weather || 'clear',
+          activeDecree: sim.culture?.activeDecree?.id || null,
+        },
         citizen: job.citizenSnapshot,
         context: job.context,
         userMessage: job.userMessage || undefined,
@@ -245,6 +263,9 @@ export function createLlmBridge(onUpdate) {
     const priority = PRIORITY_MAP[taskType] || 30;
     if (queue.length >= 8 && priority < 80) return false;
 
+    const queryTags = taskType === 'anomaly_analysis' ? ['anomaly', 'experiment'] : ['social', 'discovery'];
+    const relevant = retrieveRelevantMemories(citizen, citizen.lastReflectionTick || 0, queryTags, 4);
+
     queue.push({
       taskType,
       priority,
@@ -254,11 +275,13 @@ export function createLlmBridge(onUpdate) {
         age: Math.floor(citizen.age),
         generation: citizen.generation,
         vocation: citizen.vocation,
+        ambition: citizen.ambition || 'master_craft',
         faction: citizen.epistemic.faction,
         suspicion: Math.round(citizen.epistemic.simulationSuspicion),
         anomalyCount: citizen.epistemic.anomalyCount,
         worldUnderstanding: Math.round(citizen.epistemic.worldUnderstanding),
-        recentMemories: citizen.memories.slice(0, 4).map((m) => m.rawText || m.key || ''),
+        mood: citizen.mood || { valence: 0.2, arousal: 0.4, stress: 0.1, awe: 0 },
+        recentMemories: relevant.map((m) => m.rawText || m.key || ''),
         traits: {
           curiosity: Math.round(citizen.traits.curiosity * 100),
           skepticism: Math.round(citizen.traits.skepticism * 100),

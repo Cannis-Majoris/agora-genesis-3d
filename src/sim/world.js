@@ -1,4 +1,9 @@
 import { fbm2D } from './rng.js';
+import {
+  createSpatialGrids,
+  createInitialWildlife,
+  computeClimate,
+} from './ecology.js';
 
 export const WORLD_HALF = 42;
 export const WORLD_SIZE = WORLD_HALF * 2;
@@ -130,14 +135,26 @@ export function createInitialResources(rng, seed = 101) {
 }
 
 export function createWorldState(rng, seed = 101) {
-  return {
+  const { trafficGrid, fertilityGrid } = createSpatialGrids(seed);
+  const world = {
     seed,
     dayProgress: 0.28, // Start at warm morning daylight
     day: 1,
     year: 1,
+    season: 'spring',
+    temperature: 16,
+    windAngle: 0.65,
+    windSpeed: 0.62,
+    windX: 0.5,
+    windZ: 0.37,
+    solarDeclination: 0,
+    biomassRatio: 1,
     weather: 'clear',
     weatherTimer: 95,
     weatherChangedTick: -999,
+    ecologyPulse: null,
+    trafficGrid,
+    fertilityGrid,
     stockpile: {
       wood: 36,
       food: 95,
@@ -145,6 +162,9 @@ export function createWorldState(rng, seed = 101) {
       ore: 0,
     },
     resources: createInitialResources(rng, seed),
+    wildlife: createInitialWildlife(rng, seed),
     monoliths: [],
   };
+  computeClimate(world, 0);
+  return world;
 }

@@ -123,6 +123,88 @@ export function svgIcon(name) {
     addSvgEl(ns, svg, 'rect', { x: 2, y: 2.5, width: 10, height: 7 });
     addSvgEl(ns, svg, 'polyline', { points: '4.5,9.5 4.5,12 7.5,9.5' });
     addSvgEl(ns, svg, 'line', { x1: 4.5, y1: 6, x2: 9.5, y2: 6 });
+  } else if (name === 'lens') {
+    addSvgEl(ns, svg, 'circle', { cx: 6.2, cy: 6.2, r: 3.8 });
+    addSvgEl(ns, svg, 'line', { x1: 9.0, y1: 9.0, x2: 12.2, y2: 12.2 });
+  } else if (name === 'lab') {
+    addSvgEl(ns, svg, 'polyline', { points: '1.5,10.5 4.5,6.5 7.5,8.5 11.5,3' });
+    addSvgEl(ns, svg, 'line', { x1: 1.5, y1: 12, x2: 12.5, y2: 12 });
+  } else if (name === 'audioOn') {
+    addSvgEl(ns, svg, 'polygon', { points: '2,5 5,5 8.5,2.5 8.5,11.5 5,9 2,9' });
+    addSvgEl(ns, svg, 'line', { x1: 10.8, y1: 4.5, x2: 10.8, y2: 9.5 });
+    addSvgEl(ns, svg, 'line', { x1: 12.6, y1: 3, x2: 12.6, y2: 11 });
+  } else if (name === 'audioOff') {
+    addSvgEl(ns, svg, 'polygon', { points: '2,5 5,5 8.5,2.5 8.5,11.5 5,9 2,9' });
+    addSvgEl(ns, svg, 'line', { x1: 10.3, y1: 5, x2: 13, y2: 9 });
+    addSvgEl(ns, svg, 'line', { x1: 13, y1: 5, x2: 10.3, y2: 9 });
   }
   return svg;
+}
+
+export function createSparkline(values, { width = 122, height = 34, tone = 'accent', title = '', maxOverride = null, minOverride = null } = {}) {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
+  svg.setAttribute('role', 'img');
+  svg.setAttribute('aria-label', title || 'Series');
+  svg.classList.add('sparkline-svg');
+
+  const titleEl = document.createElementNS(ns, 'title');
+  titleEl.textContent = title || 'Series';
+  svg.appendChild(titleEl);
+
+  const safeVals = Array.isArray(values) && values.length > 0 ? values : [0, 0];
+  const minVal = minOverride !== null ? minOverride : Math.min(...safeVals);
+  const maxVal = maxOverride !== null ? maxOverride : Math.max(...safeVals, minVal + 1);
+  const span = Math.max(0.0001, maxVal - minVal);
+  const padY = 4;
+  const plotH = height - padY * 2;
+
+  // Baseline grid rule
+  const baseLine = document.createElementNS(ns, 'line');
+  baseLine.setAttribute('x1', '0');
+  baseLine.setAttribute('x2', String(width));
+  baseLine.setAttribute('y1', String(height - padY));
+  baseLine.setAttribute('y2', String(height - padY));
+  baseLine.classList.add('sparkline-grid');
+  svg.appendChild(baseLine);
+
+  const pts = safeVals.map((v, idx) => {
+    const x = safeVals.length > 1 ? (idx / (safeVals.length - 1)) * (width - 4) + 2 : width / 2;
+    const norm = Math.max(0, Math.min(1, (v - minVal) / span));
+    const y = height - padY - norm * plotH;
+    return [x.toFixed(1), y.toFixed(1)];
+  });
+
+  const poly = document.createElementNS(ns, 'polyline');
+  poly.setAttribute('points', pts.map((p) => p.join(',')).join(' '));
+  poly.setAttribute('fill', 'none');
+  poly.classList.add('sparkline-line', tone);
+  svg.appendChild(poly);
+
+  const last = pts[pts.length - 1];
+  const dot = document.createElementNS(ns, 'rect');
+  dot.setAttribute('x', String(Number(last[0]) - 2));
+  dot.setAttribute('y', String(Number(last[1]) - 2));
+  dot.setAttribute('width', '4');
+  dot.setAttribute('height', '4');
+  dot.classList.add('sparkline-dot', tone);
+  svg.appendChild(dot);
+
+  return svg;
+}
+
+export function createSegmentedBar(segments) {
+  const bar = el('div', { className: 'seg-bar' });
+  const total = segments.reduce((acc, s) => acc + Math.max(0, s.value), 0) || 1;
+  for (const seg of segments) {
+    if (seg.value <= 0) continue;
+    const part = el('div', {
+      className: `seg-part ${seg.tone || 'muted'}`,
+      title: `${seg.label}: ${seg.value}`,
+    });
+    part.style.width = `${((seg.value / total) * 100).toFixed(1)}%`;
+    bar.appendChild(part);
+  }
+  return bar;
 }

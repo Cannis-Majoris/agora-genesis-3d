@@ -135,12 +135,20 @@ def main():
             page.wait_for_timeout(150)
             assert page.evaluate("() => window.__AGORA_DEBUG__.getSnapshot().monoliths") >= 1
 
-            # Open Chronicle & Tech Tree tabs to verify no errors
+            # Test analytical lens toggle
+            page.click("#btn-god-lens")
+            page.click("#btn-lens-social")
+            page.wait_for_timeout(180)
+            assert page.evaluate("() => window.__AGORA_DEBUG__.getSnapshot().lensMode") == "social"
+
+            # Open Chronicle & Tech Tree / Lab tabs to verify no errors
             page.click("#btn-toggle-chronicle")
             page.click("#chronicle-tab-tech")
             page.wait_for_timeout(150)
             page.click("#chronicle-tab-archive")
             page.wait_for_timeout(150)
+            page.click("#chronicle-tab-lab")
+            page.wait_for_timeout(200)
             page.screenshot(path="/tmp/agora-paper.png")
             ctx.close()
 

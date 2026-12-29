@@ -1,7 +1,7 @@
 import { el, clear, svgIcon } from './dom.js';
 import { t } from '../i18n/index.js';
 
-export function createGodTools({ sim, getSelectedCitizenId, onToast }) {
+export function createGodTools({ sim, getSelectedCitizenId, getLensMode, onSelectLens, onToast }) {
   let activePopover = null;
   let shifted = false;
 
@@ -46,6 +46,14 @@ export function createGodTools({ sim, getSelectedCitizenId, onToast }) {
     onClick: () => toggle('whisper'),
   }, [svgIcon('whisper'), whisperText]);
 
+  const lensText = el('span');
+  const lensBtn = el('button', {
+    id: 'btn-god-lens',
+    type: 'button',
+    className: 'btn btn-sm',
+    onClick: () => toggle('lens'),
+  }, [svgIcon('lens'), lensText]);
+
   const popCapLabel = el('label', { className: 'god-label', for: 'pop-cap-slider' });
   const popCapValue = el('span', { className: 'mono tabular', text: String(sim.popCap) });
   const popCapSlider = el('input', {
@@ -73,6 +81,7 @@ export function createGodTools({ sim, getSelectedCitizenId, onToast }) {
       weatherBtn,
       monolithBtn,
       whisperBtn,
+      lensBtn,
       el('div', { className: 'pop-cap-box' }, [popCapLabel, popCapSlider, popCapValue]),
     ]),
   ]);
@@ -207,6 +216,58 @@ export function createGodTools({ sim, getSelectedCitizenId, onToast }) {
             : el('p', { className: 'muted', style: 'margin:0;font-size:10px;', text: t('god.whisperNoCitizen') }),
         ])
       );
+    } else if (activePopover === 'lens') {
+      const currentLens = getLensMode?.() || 'world';
+      const lenses = ['world', 'social', 'epistemic', 'ecology'];
+      const lensButtons = lenses.map((mode) =>
+        el('button', {
+          id: `btn-lens-${mode}`,
+          type: 'button',
+          className: 'btn btn-sm',
+          'aria-pressed': currentLens === mode ? 'true' : 'false',
+          text: t(`lenses.${mode}`),
+          onClick: () => {
+            if (onSelectLens) onSelectLens(mode);
+            onToast('lab.lensToast', { lens: t(`lenses.${mode}`) });
+            render();
+          },
+        })
+      );
+      popoverHost.appendChild(
+        el('div', { className: 'god-popover' }, [
+          el('div', { className: 'section-heading' }, [
+            el('span', { text: t('lenses.label') }),
+            closeBtn,
+          ]),
+          el('div', { className: 'row-actions' }, lensButtons),
+          el('div', { className: 'row-actions', style: 'padding-top:4px;border-top:1px solid var(--border);' }, [
+            el('button', {
+              id: 'btn-eco-bloom',
+              type: 'button',
+              className: 'btn btn-sm btn-ok',
+              text: t('lenses.bloom'),
+              onClick: () => {
+                sim.triggerEcologicalPulse('bloom');
+                onToast('lab.pulseToast', { kind: t('lenses.bloom') });
+                activePopover = null;
+                render();
+              },
+            }),
+            el('button', {
+              id: 'btn-eco-drought',
+              type: 'button',
+              className: 'btn btn-sm btn-warn',
+              text: t('lenses.drought'),
+              onClick: () => {
+                sim.triggerEcologicalPulse('drought');
+                onToast('lab.pulseToast', { kind: t('lenses.drought') });
+                activePopover = null;
+                render();
+              },
+            }),
+          ]),
+        ])
+      );
     }
   }
 
@@ -226,6 +287,8 @@ export function createGodTools({ sim, getSelectedCitizenId, onToast }) {
     monolithBtn.setAttribute('aria-pressed', activePopover === 'monolith' ? 'true' : 'false');
     whisperText.textContent = t('god.whisper');
     whisperBtn.setAttribute('aria-pressed', activePopover === 'whisper' ? 'true' : 'false');
+    lensText.textContent = t('lenses.label');
+    lensBtn.setAttribute('aria-pressed', activePopover === 'lens' || (getLensMode?.() && getLensMode() !== 'world') ? 'true' : 'false');
     popCapLabel.textContent = t('god.popCap');
     popCapSlider.value = String(sim.popCap);
     popCapValue.textContent = String(sim.popCap);

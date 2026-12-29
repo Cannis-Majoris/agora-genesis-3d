@@ -1,5 +1,6 @@
-import { addMemory } from './citizen.js';
+import { addMemory, createBayesianState, updateMood } from './citizen.js';
 import { WORLD_HALF } from './world.js';
+import { coinMeme } from './culture.js';
 
 export const ANOMALY_WEIGHTS = {
   world_boundary: 16,
@@ -9,7 +10,33 @@ export const ANOMALY_WEIGHTS = {
   monolith_artifact: 20,
   unattributed_whisper: 18,
   quantized_constants: 22,
+  experiment_replication: 20,
 };
+
+export const BAYESIAN_LR = {
+  world_boundary: 4.2,
+  time_jump: 2.6,
+  matter_spawn: 3.4,
+  weather_shift: 2.1,
+  monolith_artifact: 5.5,
+  unattributed_whisper: 4.8,
+  quantized_constants: 6.5,
+  experiment_replication: 5.8,
+};
+
+function sigmoid(x) {
+  const clamped = Math.max(-12, Math.min(12, x));
+  return 1 / (1 + Math.exp(-clamped));
+}
+
+function syncPosterior(citizen) {
+  if (!citizen.epistemic.bayesian) {
+    citizen.epistemic.bayesian = createBayesianState(citizen.traits || { curiosity: 0.5, skepticism: 0.5 });
+  }
+  const p = sigmoid(citizen.epistemic.bayesian.logOdds);
+  citizen.epistemic.simulationSuspicion = Math.max(0, Math.min(99.9, Math.round(p * 1000) / 10));
+  return citizen.epistemic.simulationSuspicion;
+}
 
 export function evaluateFaction(citizen) {
   const s = citizen.epistemic.simulationSuspicion;
@@ -45,27 +72,46 @@ export function evaluateFaction(citizen) {
 
 export function recordAnomaly(sim, citizen, type, details = {}) {
   if (!citizen || !citizen.alive) return false;
-  const baseWeight = ANOMALY_WEIGHTS[type] || 10;
-  // Sensitivity depends on curiosity, skepticism, scholarship, and era
-  const curiosityFactor = 0.55 + citizen.traits.curiosity * 0.85;
-  const educationFactor = 0.65 + (citizen.skills.scholarship / 100) * 0.7 + (sim.era - 1) * 0.1;
-  const skepticismDamp = type === 'time_jump' || type === 'weather_shift'
-    ? Math.max(0.55, 1.15 - citizen.traits.skepticism * 0.45)
-    : 1.0;
+  if (!citizen.epistemic.bayesian) {
+    citizen.epistemic.bayesian = createBayesianState(citizen.traits);
+  }
 
   // Cooldown for repeated identical anomaly types
   const existing = citizen.epistemic.witnessedAnomalies.find(
     (item) => item.type === type && sim.tick - item.tick < 60
   );
-  if (existing && type !== 'unattributed_whisper' && type !== 'monolith_artifact') {
+  if (existing && type !== 'unattributed_whisper' && type !== 'monolith_artifact' && type !== 'experiment_replication') {
     return false;
   }
 
-  const deltaSuspicion = Math.round(baseWeight * curiosityFactor * educationFactor * skepticismDamp * 10) / 10;
+  const prevSusp = citizen.epistemic.simulationSuspicion;
+  const lr = BAYESIAN_LR[type] || 2.5;
+  const curiosityFactor = 0.65 + citizen.traits.curiosity * 0.7;
+  const educationFactor = 0.7 + (citizen.skills.scholarship / 100) * 0.6 + (sim.era - 1) * 0.08;
+  const skepticismDamp = type === 'time_jump' || type === 'weather_shift'
+    ? Math.max(0.55, 1.15 - citizen.traits.skepticism * 0.45)
+    : 1.0;
+
+  const deltaLogOdds = Math.log(lr) * curiosityFactor * educationFactor * skepticismDamp * 0.68;
+  citizen.epistemic.bayesian.logOdds = Math.round((citizen.epistemic.bayesian.logOdds + deltaLogOdds) * 1000) / 1000;
+  citizen.epistemic.bayesian.evidenceLog.unshift({
+    type,
+    lr,
+    deltaLogOdds: Math.round(deltaLogOdds * 100) / 100,
+    tick: sim.tick,
+    year: sim.world.year,
+  });
+  if (citizen.epistemic.bayesian.evidenceLog.length > 20) {
+    citizen.epistemic.bayesian.evidenceLog.length = 20;
+  }
+
+  const newSusp = syncPosterior(citizen);
+  const deltaSuspicion = Math.max(0.1, Math.round((newSusp - prevSusp) * 10) / 10);
+
   citizen.epistemic.anomalyCount += 1;
-  citizen.epistemic.simulationSuspicion = Math.min(100, Math.round((citizen.epistemic.simulationSuspicion + deltaSuspicion) * 10) / 10);
   citizen.epistemic.worldUnderstanding = Math.min(100, Math.round((citizen.epistemic.worldUnderstanding + 3.5) * 10) / 10);
   citizen.epistemic.lastAnomalyTick = sim.tick;
+  updateMood(citizen, { dAwe: 0.22, dArousal: 0.16, dStress: type === 'unattributed_whisper' ? 0.1 : 0.04 });
 
   const record = {
     type,
@@ -73,6 +119,7 @@ export function recordAnomaly(sim, citizen, type, details = {}) {
     year: sim.world.year,
     day: sim.world.day,
     delta: deltaSuspicion,
+    lr,
     x: details.x ?? Math.round(citizen.x * 10) / 10,
     z: details.z ?? Math.round(citizen.z * 10) / 10,
   };
@@ -98,13 +145,16 @@ export function recordAnomaly(sim, citizen, type, details = {}) {
   else if (type === 'monolith_artifact') memKey = 'sim.monolithInspect';
   else if (type === 'unattributed_whisper') memKey = 'sim.whisperMemory';
   else if (type === 'quantized_constants') memKey = 'sim.quantizedFinding';
+  else if (type === 'experiment_replication') memKey = 'sim.experimentReplicated';
 
   addMemory(citizen, {
     tick: sim.tick,
     year: sim.world.year,
     day: sim.world.day,
     type: 'anomaly',
-    importance: 0.9,
+    importance: 0.92,
+    tags: ['anomaly', type],
+    valence: 0.05,
     key: memKey,
     params: memParams,
     rawText: details.rawText || null,
@@ -118,6 +168,15 @@ export function recordAnomaly(sim, citizen, type, details = {}) {
     expiresTick: sim.tick + 18,
   };
 
+  // Coin awakening meme occasionally
+  if (sim.rng.chance(0.28) && citizen.traits.creativity > 0.45) {
+    const trigger = type === 'world_boundary' ? 'boundary'
+      : type === 'unattributed_whisper' ? 'whisper'
+        : type === 'experiment_replication' ? 'experiment'
+          : 'anomaly';
+    coinMeme(sim, citizen, trigger);
+  }
+
   // Author a signed treatise if sufficiently awakened and not already recently authored
   if (
     citizen.epistemic.simulationSuspicion >= 38 &&
@@ -130,6 +189,24 @@ export function recordAnomaly(sim, citizen, type, details = {}) {
   return true;
 }
 
+export function propagateSocialBelief(sim, speaker, listener, strength = 0.35) {
+  if (!speaker || !listener || !speaker.alive || !listener.alive) return;
+  if (!speaker.epistemic.bayesian) speaker.epistemic.bayesian = createBayesianState(speaker.traits);
+  if (!listener.epistemic.bayesian) listener.epistemic.bayesian = createBayesianState(listener.traits);
+
+  const rel = listener.relationships?.[speaker.id];
+  const trust = rel ? rel.trust : 22;
+  const affinity = rel ? rel.affinity : 0;
+  const trustWeight = (trust / 100) * (affinity < -30 ? -0.25 : 1.0);
+  const diff = speaker.epistemic.bayesian.logOdds - listener.epistemic.bayesian.logOdds;
+  if (Math.abs(diff) < 0.08) return;
+
+  const shift = Math.max(-0.6, Math.min(0.75, diff * strength * trustWeight * (0.55 + listener.traits.curiosity * 0.45)));
+  listener.epistemic.bayesian.logOdds = Math.round((listener.epistemic.bayesian.logOdds + shift) * 1000) / 1000;
+  syncPosterior(listener);
+  evaluateFaction(listener);
+}
+
 export function authorAwakeningTreatise(sim, citizen, triggerType, x, z) {
   citizen.lastTreatiseTick = sim.tick;
   let titleKey = 'sim.treatises.observerTitle';
@@ -137,10 +214,21 @@ export function authorAwakeningTreatise(sim, citizen, triggerType, x, z) {
   if (triggerType === 'world_boundary') {
     titleKey = 'sim.treatises.edgeTitle';
     bodyKey = 'sim.treatises.edgeBody';
-  } else if (triggerType === 'quantized_constants') {
+  } else if (triggerType === 'quantized_constants' || triggerType === 'experiment_replication') {
     titleKey = 'sim.treatises.quantizedTitle';
     bodyKey = 'sim.treatises.quantizedBody';
   }
+
+  // Link up to 2 prior treatises as citations
+  const citations = [];
+  for (const prev of sim.archive) {
+    if (citations.length >= 2) break;
+    if (prev.kind === 'awakening' || prev.kind === 'experiment' || prev.kind === 'tech') {
+      citations.push(prev.id);
+      prev.citedByCount = (prev.citedByCount || 0) + 1;
+    }
+  }
+
   const params = {
     author: citizen.name,
     factionKey: citizen.epistemic.faction,
@@ -160,6 +248,8 @@ export function authorAwakeningTreatise(sim, citizen, triggerType, x, z) {
     day: sim.world.day,
     tick: sim.tick,
     kind: 'awakening',
+    citations,
+    citedByCount: 0,
     titleKey,
     bodyKey,
     params,
@@ -168,6 +258,8 @@ export function authorAwakeningTreatise(sim, citizen, triggerType, x, z) {
   };
   sim.archive.unshift(treatise);
   if (sim.archive.length > 60) sim.archive.length = 60;
+  citizen.treatisesAuthored = (citizen.treatisesAuthored || 0) + 1;
+
   sim.logChronicle('anomaly', 'sim.observerTreatise', {
     titleKey,
     name: citizen.name,
@@ -184,7 +276,6 @@ export function propagateTimeJump(sim, fromLabel, toLabel) {
   const living = sim.citizens.filter((c) => c.alive);
   let noticed = 0;
   for (const c of living) {
-    // Only observant or educated citizens detect abrupt time jumps
     const score = c.traits.curiosity * 0.5 + (c.skills.scholarship / 100) * 0.4 + (sim.era - 1) * 0.08;
     if (score > 0.5 && sim.rng.chance(Math.min(0.65, score * 0.6))) {
       const ok = recordAnomaly(sim, c, 'time_jump', {

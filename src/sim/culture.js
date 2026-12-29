@@ -1,0 +1,222 @@
+export const MEME_TEMPLATES = [
+  { id: 'hearth_compact', trigger: 'social' },
+  { id: 'law_of_the_bank', trigger: 'ecology' },
+  { id: 'winter_vigil', trigger: 'winter' },
+  { id: 'stone_memory', trigger: 'build' },
+  { id: 'archive_oath', trigger: 'tech' },
+  { id: 'sky_clock', trigger: 'research' },
+  { id: 'forty_second_loom', trigger: 'anomaly' },
+  { id: 'straight_wall_omen', trigger: 'boundary' },
+  { id: 'quantized_measure', trigger: 'experiment' },
+  { id: 'silent_watcher', trigger: 'whisper' },
+];
+
+export const DECREE_IDS = [
+  'harvest_reserve',
+  'open_archive',
+  'boundary_charter',
+  'beacon_protocol',
+  'mutual_hearth',
+];
+
+const DECREE_BONUSES = {
+  harvest_reserve: { food: 1.4, gather: 1.15 },
+  open_archive: { research: 1.45, memeSpread: 1.35 },
+  boundary_charter: { edge: 1.6, experiment: 1.3 },
+  beacon_protocol: { experiment: 1.6, research: 1.25 },
+  mutual_hearth: { shelter: 1.4, social: 1.3, rest: 1.25 },
+};
+
+export function createCultureState() {
+  return {
+    memes: [],
+    nextMemeId: 1,
+    speakerId: null,
+    speakerName: null,
+    activeDecree: null, // { id, enactedTick, expiresTick, year, day, speakerName }
+    councilHistory: [],
+  };
+}
+
+export function coinMeme(sim, citizen, triggerKind = 'social', customRaw = null) {
+  if (!sim.culture) sim.culture = createCultureState();
+  if (!citizen || !citizen.alive) return null;
+
+  let templateKey = null;
+  let rawName = null;
+  let rawMeaning = null;
+
+  if (customRaw && typeof customRaw.name === 'string' && customRaw.name.trim()) {
+    rawName = customRaw.name.trim().slice(0, 80);
+    rawMeaning = String(customRaw.meaning || '').trim().slice(0, 180);
+  } else {
+    const existingKeys = new Set(sim.culture.memes.map((m) => m.templateKey).filter(Boolean));
+    let candidates = MEME_TEMPLATES.filter((t) => !existingKeys.has(t.id));
+    const exact = candidates.filter((t) => t.trigger === triggerKind);
+    if (exact.length > 0) candidates = exact;
+    if (candidates.length === 0) return null;
+    templateKey = sim.rng.pick(candidates).id;
+  }
+
+  const meme = {
+    id: `meme_${sim.culture.nextMemeId++}`,
+    templateKey,
+    rawName,
+    rawMeaning,
+    originatorId: citizen.id,
+    originatorName: citizen.name,
+    generation: citizen.generation,
+    year: sim.world.year,
+    day: sim.world.day,
+    tick: sim.tick,
+    kind: triggerKind,
+    adopters: [citizen.id],
+  };
+
+  sim.culture.memes.unshift(meme);
+  if (sim.culture.memes.length > 24) {
+    sim.culture.memes.length = 24;
+  }
+
+  if (!Array.isArray(citizen.memes)) citizen.memes = [];
+  if (!citizen.memes.includes(meme.id)) {
+    citizen.memes.push(meme.id);
+  }
+
+  sim.logChronicle('social', 'sim.memeCoined', {
+    name: citizen.name,
+    memeKey: templateKey || undefined,
+    rawMeme: rawName || undefined,
+  });
+
+  return meme;
+}
+
+export function spreadMeme(sim, fromCitizen, toCitizen) {
+  if (!sim.culture || !fromCitizen || !toCitizen) return null;
+  if (!Array.isArray(fromCitizen.memes) || fromCitizen.memes.length === 0) return null;
+  if (!Array.isArray(toCitizen.memes)) toCitizen.memes = [];
+
+  const shareable = fromCitizen.memes.filter((mid) => !toCitizen.memes.includes(mid));
+  if (shareable.length === 0) return null;
+
+  const rel = toCitizen.relationships?.[fromCitizen.id];
+  const trustFactor = rel ? 0.35 + (rel.trust / 100) * 0.65 : 0.45;
+  const rhetoricFactor = 0.7 + (fromCitizen.skills.rhetoric / 100) * 0.6;
+  const archiveBonus = sim.techState?.printing_archive?.discovered ? 1.4 : getDecreeBonus(sim, 'memeSpread');
+  const prob = Math.min(0.88, 0.32 * trustFactor * rhetoricFactor * archiveBonus);
+  if (!sim.rng.chance(prob)) return null;
+
+  const memeId = sim.rng.pick(shareable);
+  const meme = sim.culture.memes.find((m) => m.id === memeId);
+  if (!meme) return null;
+
+  toCitizen.memes.push(memeId);
+  if (!meme.adopters.includes(toCitizen.id)) {
+    meme.adopters.push(toCitizen.id);
+  }
+  return meme;
+}
+
+export function getMemeAdoptionPct(sim, meme) {
+  const livingIds = new Set(sim.citizens.filter((c) => c.alive).map((c) => c.id));
+  if (livingIds.size === 0) return 0;
+  let count = 0;
+  for (const id of meme.adopters) {
+    if (livingIds.has(id)) count += 1;
+  }
+  return Math.round((count / livingIds.size) * 100);
+}
+
+export function getTopMemes(sim, limit = 8) {
+  if (!sim.culture || !Array.isArray(sim.culture.memes)) return [];
+  return sim.culture.memes
+    .map((m) => ({ ...m, adoptionPct: getMemeAdoptionPct(sim, m) }))
+    .sort((a, b) => b.adoptionPct - a.adoptionPct)
+    .slice(0, limit);
+}
+
+export function electSpeaker(sim) {
+  if (!sim.culture) sim.culture = createCultureState();
+  const living = sim.citizens.filter((c) => c.alive && c.age >= 15);
+  if (living.length === 0) {
+    sim.culture.speakerId = null;
+    sim.culture.speakerName = null;
+    return null;
+  }
+
+  let best = living[0];
+  let bestScore = -1;
+  for (const c of living) {
+    let incomingTrust = 0;
+    for (const o of living) {
+      if (o.id === c.id) continue;
+      const r = o.relationships?.[c.id];
+      if (r) incomingTrust += r.trust;
+    }
+    const score = incomingTrust + c.skills.rhetoric * 1.4 + (c.treatisesAuthored || 0) * 14 + (c.experimentsJoined || 0) * 8;
+    if (score > bestScore) {
+      bestScore = score;
+      best = c;
+    }
+  }
+  sim.culture.speakerId = best.id;
+  sim.culture.speakerName = best.name;
+  return best;
+}
+
+export function holdCivicCouncil(sim) {
+  if (!sim.culture) sim.culture = createCultureState();
+  const living = sim.citizens.filter((c) => c.alive);
+  if (living.length < 18) return null;
+
+  const speaker = electSpeaker(sim);
+  if (!speaker) return null;
+
+  const cur = sim.culture.activeDecree;
+  if (cur && sim.tick < cur.expiresTick) return cur;
+
+  const awakenedCount = living.filter((c) => c.epistemic.simulationSuspicion >= 30).length;
+  const meanSusp = living.reduce((acc, c) => acc + c.epistemic.simulationSuspicion, 0) / Math.max(1, living.length);
+  const hasLib = sim.buildings.some((b) => b.stage === 'complete' && b.type === 'library');
+  const hasObs = sim.buildings.some((b) => b.stage === 'complete' && (b.type === 'observatory' || b.type === 'telemetry_tower'));
+
+  let decreeId = 'open_archive';
+  if (sim.world.stockpile.food < 55 || sim.world.ecologyPulse?.kind === 'drought') {
+    decreeId = 'harvest_reserve';
+  } else if (sim.world.season === 'winter' || sim.world.weather === 'storm') {
+    decreeId = 'mutual_hearth';
+  } else if (hasObs && (awakenedCount >= 3 || meanSusp >= 24)) {
+    decreeId = 'beacon_protocol';
+  } else if (awakenedCount >= 2 || sim.world.monoliths.length > 0) {
+    decreeId = 'boundary_charter';
+  } else if (hasLib || sim.era >= 2) {
+    decreeId = 'open_archive';
+  }
+
+  const decree = {
+    id: decreeId,
+    enactedTick: sim.tick,
+    expiresTick: sim.tick + 180,
+    year: sim.world.year,
+    day: sim.world.day,
+    speakerId: speaker.id,
+    speakerName: speaker.name,
+  };
+  sim.culture.activeDecree = decree;
+  sim.culture.councilHistory.unshift(decree);
+  if (sim.culture.councilHistory.length > 16) sim.culture.councilHistory.length = 16;
+
+  sim.logChronicle('debate', 'sim.decreeEnacted', {
+    speaker: speaker.name,
+    decreeKey: decreeId,
+  });
+
+  return decree;
+}
+
+export function getDecreeBonus(sim, bonusType) {
+  const active = sim.culture?.activeDecree;
+  if (!active || sim.tick > active.expiresTick) return 1.0;
+  return DECREE_BONUSES[active.id]?.[bonusType] || 1.0;
+}

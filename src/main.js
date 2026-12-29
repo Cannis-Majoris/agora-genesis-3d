@@ -2,6 +2,7 @@ import './styles/main.css';
 import { initLang, onLangChange, t, getLang } from './i18n/index.js';
 import { Simulation } from './sim/simulation.js';
 import { AgoraScene } from './render/scene.js';
+import { createSoundscape } from './render/audio.js';
 import { createTopRail } from './ui/topRail.js';
 import { createInspector } from './ui/inspector.js';
 import { createChronicle } from './ui/chronicle.js';
@@ -35,7 +36,9 @@ function showToast(key, params = {}) {
 }
 
 const sim = new Simulation(20261228);
+const soundscape = createSoundscape();
 sim.onToast = (key, params) => showToast(key, params);
+sim.onAudioChime = (kind) => soundscape.playDiscoveryChime(kind);
 
 function applyTheme(theme) {
   currentTheme = theme === 'paper' ? 'paper' : 'dark';
@@ -69,6 +72,7 @@ scene.setTheme(currentTheme);
 
 const chronicle = createChronicle({
   sim,
+  onToast: showToast,
   onClose: () => {
     leftOpen = false;
     chronicle.setOpen(false);
@@ -100,13 +104,25 @@ const inspector = createInspector({
 const godTools = createGodTools({
   sim,
   getSelectedCitizenId: () => (selectedEntity?.kind === 'citizen' ? selectedEntity.id : null),
+  getLensMode: () => scene.lensMode,
+  onSelectLens: (mode) => {
+    scene.setLensMode(mode);
+    refreshHud(false);
+  },
   onToast: showToast,
 });
 
 const topRail = createTopRail({
   sim,
   getTheme: () => currentTheme,
+  getAudioEnabled: () => soundscape.isEnabled(),
   onToggleTheme: () => applyTheme(currentTheme === 'dark' ? 'paper' : 'dark'),
+  onToggleAudio: () => {
+    const next = !soundscape.isEnabled();
+    soundscape.setEnabled(next);
+    soundscape.update(sim.world);
+    refreshHud(false);
+  },
   onToggleChronicle: () => {
     leftOpen = !leftOpen;
     if (window.innerWidth <= 768 && leftOpen) {
@@ -168,6 +184,7 @@ function refreshHud(forceInspector = false) {
 
 scene.onSimStepped = () => {
   uiThrottle += 1;
+  soundscape.update(sim.world);
   if (uiThrottle % 4 === 0) {
     topRail.update({ leftOpen, rightOpen });
   }
@@ -188,7 +205,7 @@ sim.onChange((reason) => {
 
 onLangChange(() => refreshHud(true));
 
-// Keyboard shortcuts (ignored when typing in inputs/textareas or modal open)
+// Keyboard shortcuts
 document.addEventListener('keydown', (e) => {
   const tag = e.target?.tagName?.toLowerCase();
   if (tag === 'input' || tag === 'textarea' || tag === 'select' || e.target?.isContentEditable) {
@@ -208,6 +225,12 @@ document.addEventListener('keydown', (e) => {
     sim.setSpeed(5);
   } else if (e.key === '4') {
     sim.setSpeed(10);
+  } else if (e.key === 'l' || e.key === 'L') {
+    const order = ['world', 'social', 'epistemic', 'ecology'];
+    const next = order[(order.indexOf(scene.lensMode) + 1) % order.length];
+    scene.setLensMode(next);
+    showToast('lab.lensToast', { lens: t(`lenses.${next}`) });
+    refreshHud(false);
   } else if (e.key === 'r' || e.key === 'R') {
     scene.resetCamera();
     showToast('toasts.camReset');
@@ -226,7 +249,7 @@ document.addEventListener('keydown', (e) => {
   }
 });
 
-// Autosave every 45 seconds without disturbing active session
+// Autosave every 45 seconds
 setInterval(() => {
   sim.saveToLocalStorage();
 }, 45000);
@@ -234,7 +257,6 @@ setInterval(() => {
 // Initial render
 refreshHud(true);
 
-// Expose read-only inspection helper for automated Playwright verification
 window.__AGORA_DEBUG__ = {
   getSnapshot: () => ({
     lang: getLang(),
@@ -242,6 +264,14 @@ window.__AGORA_DEBUG__ = {
     era: sim.era,
     year: sim.world.year,
     day: sim.world.day,
+    season: sim.world.season,
+    temperature: sim.world.temperature,
+    lensMode: scene.lensMode,
+    activeDecree: sim.culture?.activeDecree?.id || null,
+    memeCount: sim.culture?.memes?.length || 0,
+    experimentCount: sim.experiments?.length || 0,
+    wildlifeCount: (sim.world.wildlife?.birds?.length || 0) + (sim.world.wildlife?.deer?.length || 0),
+    telemetrySamples: sim.telemetry?.history?.length || 0,
     tick: sim.tick,
     simTime: sim.simTime,
     paused: sim.paused,

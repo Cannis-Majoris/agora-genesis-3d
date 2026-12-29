@@ -246,6 +246,55 @@ export function createContactShadowTexture() {
   return tex;
 }
 
+export function createFootpathTexture() {
+  const size = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  ctx.clearRect(0, 0, size, size);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.minFilter = THREE.LinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.needsUpdate = true;
+  tex.userData = { canvas, ctx, size };
+  return tex;
+}
+
+export function updateFootpathTexture(tex, trafficGrid, fertilityGrid, gridRes, showFertility = false) {
+  const meta = tex?.userData;
+  if (!meta || !Array.isArray(trafficGrid)) return;
+  const { canvas, ctx, size } = meta;
+  ctx.clearRect(0, 0, size, size);
+  const cell = size / gridRes;
+
+  for (let gz = 0; gz < gridRes; gz += 1) {
+    for (let gx = 0; gx < gridRes; gx += 1) {
+      const idx = gz * gridRes + gx;
+      const tr = trafficGrid[idx] || 0;
+      const fert = Array.isArray(fertilityGrid) ? (fertilityGrid[idx] || 0.5) : 0.5;
+      const cx = (gx + 0.5) * cell;
+      const cy = (gz + 0.5) * cell;
+
+      if (showFertility && fert > 0.52) {
+        const fa = Math.min(0.45, (fert - 0.52) * 0.9);
+        ctx.fillStyle = `rgba(94, 143, 110, ${fa.toFixed(3)})`;
+        ctx.fillRect(gx * cell, gz * cell, cell + 0.5, cell + 0.5);
+      }
+
+      if (tr > 0.04) {
+        const alpha = Math.min(0.62, tr * 0.72);
+        ctx.fillStyle = `rgba(176, 152, 112, ${alpha.toFixed(3)})`;
+        ctx.beginPath();
+        ctx.arc(cx, cy, cell * (0.36 + tr * 0.28), 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  }
+  tex.needsUpdate = true;
+}
+
 export function createTextureBundle(maxAniso = 4) {
   return {
     terrain: createTerrainDetailTexture(maxAniso),
@@ -256,5 +305,6 @@ export function createTextureBundle(maxAniso = 4) {
     roof: createRoofTileTexture(maxAniso),
     plaza: createPlazaMosaicTexture(maxAniso),
     shadow: createContactShadowTexture(),
+    footpath: createFootpathTexture(),
   };
 }

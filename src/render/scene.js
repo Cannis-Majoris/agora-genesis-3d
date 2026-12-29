@@ -6,22 +6,29 @@ import {
   WATER_LEVEL,
   getElevation,
   getRiverCenterX,
-  isInRiver,
 } from '../sim/world.js';
+import { GRID_RES } from '../sim/ecology.js';
+import { getActiveExperiments, getExperimentTargetCoords } from '../sim/experiments.js';
 import { getBuildingProgress } from '../sim/buildings.js';
 import { WORLD_PALETTE } from './palette.js';
-import { createTextureBundle } from './textures.js';
+import { createTextureBundle, updateFootpathTexture } from './textures.js';
 import {
   createMaterialLibrary,
   buildCompleteBuilding,
   createMonolithModel,
   createRiverBridge,
+  createStoneBridge,
 } from './models.js';
 import { translateRichEntry } from '../i18n/index.js';
 
 const MAX_CITIZENS = 64;
 const MAX_WARM_LIGHTS = 6;
 const MAX_SPEECH_MARKERS = 4;
+const MAX_SMOKE = 48;
+const MAX_FIREFLIES = 28;
+const MAX_BIRDS = 24;
+const MAX_DEER = 16;
+const MAX_OVERLAY_SEGS = 220;
 
 export class AgoraScene {
   constructor({ canvas, speechLayer, sim, onSelectEntity }) {
@@ -31,12 +38,17 @@ export class AgoraScene {
     this.onSelectEntity = onSelectEntity;
 
     this.theme = 'dark';
+    this.lensMode = 'world'; // 'world' | 'social' | 'epistemic' | 'ecology'
     this.followCitizenId = null;
     this.selectedEntity = null;
     this.hidden = false;
     this.rafId = null;
     this.lastFrameMs = performance.now();
     this.simAccumulator = 0;
+    this.footpathTimer = 0;
+    this.stoneBridgeMesh = null;
+    this.reducedMotion = typeof window !== 'undefined'
+      && window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
 
     this.buildingMeshes = new Map();
     this.monolithMeshes = new Map();
@@ -49,6 +61,7 @@ export class AgoraScene {
     this.tempObj = new THREE.Object3D();
     this.tempVec = new THREE.Vector3();
     this.tempColor = new THREE.Color();
+    this.tempColor2 = new THREE.Color();
 
     this.initRenderer();
     const maxAniso = Math.min(8, this.renderer.capabilities.getMaxAnisotropy() || 4);
@@ -57,10 +70,16 @@ export class AgoraScene {
 
     this.initScene();
     this.buildTerrain();
+    this.buildFootpathOverlay();
     this.buildWorldBoundary();
+    this.buildCelestialSky();
     this.buildResourceMeshes();
     this.buildCitizenMeshes();
-    this.buildRainSystem();
+    this.buildWildlifeMeshes();
+    this.buildSmokeSystem();
+    this.buildPrecipitationSystems();
+    this.buildFireflySystem();
+    this.buildOverlayLines();
     this.buildSelectionReticle();
     this.bindEvents();
     this.resetCamera();
@@ -86,11 +105,11 @@ export class AgoraScene {
   initScene() {
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(WORLD_PALETTE.bgDark);
-    this.scene.fog = new THREE.FogExp2(WORLD_PALETTE.bgDark, 0.0085);
+    this.scene.fog = new THREE.FogExp2(WORLD_PALETTE.bgDark, 0.008);
 
     const rect = this.canvas.getBoundingClientRect();
     const aspect = rect.width > 0 && rect.height > 0 ? rect.width / rect.height : 16 / 9;
-    this.camera = new THREE.PerspectiveCamera(40, aspect, 0.5, 240);
+    this.camera = new THREE.PerspectiveCamera(40, aspect, 0.5, 260);
 
     this.controls = new OrbitControls(this.camera, this.canvas);
     this.controls.enableDamping = true;
@@ -98,7 +117,7 @@ export class AgoraScene {
     this.controls.maxPolarAngle = Math.PI * 0.46;
     this.controls.minPolarAngle = 0.18;
     this.controls.minDistance = 7;
-    this.controls.maxDistance = 88;
+    this.controls.maxDistance = 90;
     this.controls.panSpeed = 0.85;
     this.controls.touches = {
       ONE: THREE.TOUCH.ROTATE,
@@ -108,7 +127,7 @@ export class AgoraScene {
     this.hemiLight = new THREE.HemisphereLight(
       WORLD_PALETTE.hemiSkyDay,
       WORLD_PALETTE.hemiGroundDay,
-      0.9
+      0.92
     );
     this.scene.add(this.hemiLight);
 
@@ -117,7 +136,7 @@ export class AgoraScene {
     this.sunLight.castShadow = true;
     this.sunLight.shadow.mapSize.set(2048, 2048);
     this.sunLight.shadow.camera.near = 6;
-    this.sunLight.shadow.camera.far = 135;
+    this.sunLight.shadow.camera.far = 140;
     const d = 46;
     this.sunLight.shadow.camera.left = -d;
     this.sunLight.shadow.camera.right = d;
@@ -127,7 +146,6 @@ export class AgoraScene {
     this.sunLight.shadow.normalBias = 0.035;
     this.scene.add(this.sunLight);
 
-    // Subtle warm architectural rim light for sculptural separation
     this.fillLight = new THREE.DirectionalLight(0xd2be9e, 0.42);
     this.fillLight.position.set(-28, 18, -22);
     this.scene.add(this.fillLight);
@@ -174,36 +192,19 @@ export class AgoraScene {
       const edgeDist = WORLD_HALF - Math.max(Math.abs(x), Math.abs(z));
       const riverDist = Math.abs(x - getRiverCenterX(z));
 
-      // Smooth biome blending (no blocky transitions)
       c.copy(cGrass);
-      if (y > 1.0) {
-        c.lerp(cMeadow, Math.min(1, (y - 1.0) * 1.4));
-      }
-      if (y > 1.45) {
-        c.lerp(cOchre, Math.min(1, (y - 1.45) * 1.5));
-      }
-      if (y > 2.15) {
-        c.lerp(cRock, Math.min(1, (y - 2.15) * 1.6));
-      }
-      if (riverDist < 7.2) {
-        c.lerp(cFertile, Math.max(0, 1 - (riverDist - 3.2) / 4.0) * 0.85);
-      }
-      if (riverDist < 3.5) {
-        c.lerp(cBank, Math.max(0, 1 - (riverDist - 1.8) / 1.7) * 0.92);
-      }
-      if (edgeDist < 2.8) {
-        c.lerp(cEdge, Math.max(0, 1 - edgeDist / 2.8) * 0.88);
-      }
+      if (y > 1.0) c.lerp(cMeadow, Math.min(1, (y - 1.0) * 1.4));
+      if (y > 1.45) c.lerp(cOchre, Math.min(1, (y - 1.45) * 1.5));
+      if (y > 2.15) c.lerp(cRock, Math.min(1, (y - 2.15) * 1.6));
+      if (riverDist < 7.2) c.lerp(cFertile, Math.max(0, 1 - (riverDist - 3.2) / 4.0) * 0.85);
+      if (riverDist < 3.5) c.lerp(cBank, Math.max(0, 1 - (riverDist - 1.8) / 1.7) * 0.92);
+      if (edgeDist < 2.8) c.lerp(cEdge, Math.max(0, 1 - edgeDist / 2.8) * 0.88);
 
-      // Subtle architectural topographic contour rings every 0.55 units
       if (y > 0.35 && edgeDist > 1.8) {
         const mod = Math.abs(((y / 0.55) % 1) - 0.5);
-        if (mod > 0.468) {
-          c.lerp(cContour, 0.24);
-        }
+        if (mod > 0.468) c.lerp(cContour, 0.24);
       }
 
-      // Subtle altitude shading
       const shade = 0.92 + Math.min(0.14, Math.max(-0.1, (y - 0.5) * 0.065));
       colors[i * 3] = Math.min(1, c.r * shade);
       colors[i * 3 + 1] = Math.min(1, c.g * shade);
@@ -213,18 +214,19 @@ export class AgoraScene {
     geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
     geo.computeVertexNormals();
 
-    const mat = new THREE.MeshStandardMaterial({
+    this.terrainMat = new THREE.MeshStandardMaterial({
       vertexColors: true,
+      color: 0xffffff,
       map: this.textures.terrain,
       roughness: 0.94,
       metalness: 0.02,
       flatShading: false,
     });
-    this.terrainMesh = new THREE.Mesh(geo, mat);
+    this.terrainMesh = new THREE.Mesh(geo, this.terrainMat);
     this.terrainMesh.receiveShadow = true;
     this.scene.add(this.terrainMesh);
 
-    // Tiered dark architectural exhibition plinth underneath terrain
+    // Tiered exhibition plinth
     const plinthUpper = new THREE.Mesh(
       new THREE.BoxGeometry(WORLD_SIZE + 1.4, 2.2, WORLD_SIZE + 1.4),
       new THREE.MeshStandardMaterial({ color: WORLD_PALETTE.boundaryWall, roughness: 0.86, metalness: 0.08 })
@@ -240,7 +242,7 @@ export class AgoraScene {
     plinthLower.position.y = -3.15;
     this.scene.add(plinthLower);
 
-    // Animated sunlit mineral river water plane
+    // Mineral river plane
     const waterGeo = new THREE.PlaneGeometry(WORLD_SIZE - 0.3, WORLD_SIZE - 0.3, 1, 1);
     waterGeo.rotateX(-Math.PI / 2);
     this.waterMat = new THREE.MeshStandardMaterial({
@@ -257,11 +259,31 @@ export class AgoraScene {
     this.waterMesh.receiveShadow = true;
     this.scene.add(this.waterMesh);
 
-    // Arched timber-and-stone footbridge spanning the river near the village
+    // South timber footbridge
     const bridgeZ = 2;
     const bridgeX = getRiverCenterX(bridgeZ);
-    const bridge = createRiverBridge(bridgeX, bridgeZ, WATER_LEVEL, this.mats);
-    this.scene.add(bridge);
+    this.scene.add(createRiverBridge(bridgeX, bridgeZ, WATER_LEVEL, this.mats));
+  }
+
+  buildFootpathOverlay() {
+    const segs = 48;
+    const geo = new THREE.PlaneGeometry(WORLD_SIZE, WORLD_SIZE, segs, segs);
+    geo.rotateX(-Math.PI / 2);
+    const pos = geo.attributes.position;
+    for (let i = 0; i < pos.count; i += 1) {
+      const x = pos.getX(i);
+      const z = pos.getZ(i);
+      pos.setY(i, getElevation(x, z, this.sim.seed) + 0.035);
+    }
+    geo.computeVertexNormals();
+    this.footpathMat = new THREE.MeshBasicMaterial({
+      map: this.textures.footpath,
+      transparent: true,
+      depthWrite: false,
+      opacity: 0.92,
+    });
+    this.footpathMesh = new THREE.Mesh(geo, this.footpathMat);
+    this.scene.add(this.footpathMesh);
   }
 
   buildWorldBoundary() {
@@ -298,7 +320,6 @@ export class AgoraScene {
       rule.position.set(s.x, h + 0.06, s.z);
       group.add(rule);
 
-      // Architectural pilasters every 12 units
       for (let off = -30; off <= 30; off += 12) {
         const pil = new THREE.Mesh(new THREE.BoxGeometry(s.alongX ? 0.55 : 0.96, h + 0.28, s.alongX ? 0.96 : 0.55), capMat);
         pil.position.set(s.alongX ? off : s.x, h * 0.5, s.alongX ? s.z : off);
@@ -308,7 +329,6 @@ export class AgoraScene {
       }
     }
 
-    // Four tall corner survey monuments
     for (const sx of [-1, 1]) {
       for (const sz of [-1, 1]) {
         const base = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.8, 1.5), wallMat);
@@ -324,17 +344,76 @@ export class AgoraScene {
         group.add(fin);
       }
     }
-
     this.scene.add(group);
+  }
+
+  buildCelestialSky() {
+    // Sun disc
+    this.sunDisc = new THREE.Mesh(
+      new THREE.SphereGeometry(2.1, 16, 12),
+      new THREE.MeshBasicMaterial({ color: WORLD_PALETTE.sunDisc })
+    );
+    this.scene.add(this.sunDisc);
+
+    // Moon disc
+    this.moonDisc = new THREE.Mesh(
+      new THREE.SphereGeometry(1.25, 14, 10),
+      new THREE.MeshBasicMaterial({ color: WORLD_PALETTE.moonDisc })
+    );
+    this.scene.add(this.moonDisc);
+
+    // Warm starfield fading in at dusk/night
+    const starCount = 180;
+    const starPos = new Float32Array(starCount * 3);
+    for (let i = 0; i < starCount; i += 1) {
+      const theta = Math.random() * Math.PI * 2;
+      const phi = Math.random() * Math.PI * 0.42 + 0.08;
+      const r = 105 + Math.random() * 25;
+      starPos[i * 3] = Math.cos(theta) * Math.sin(phi) * r;
+      starPos[i * 3 + 1] = Math.cos(phi) * r + 14;
+      starPos[i * 3 + 2] = Math.sin(theta) * Math.sin(phi) * r;
+    }
+    const starGeo = new THREE.BufferGeometry();
+    starGeo.setAttribute('position', new THREE.BufferAttribute(starPos, 3));
+    this.starMat = new THREE.PointsMaterial({
+      color: WORLD_PALETTE.starWarm,
+      size: 0.75,
+      transparent: true,
+      opacity: 0.0,
+    });
+    this.starField = new THREE.Points(starGeo, this.starMat);
+    this.scene.add(this.starField);
+
+    // 8 sculpted matte cloud clusters drifting with wind
+    this.cloudMat = new THREE.MeshStandardMaterial({
+      color: WORLD_PALETTE.cloudLight,
+      roughness: 0.96,
+      metalness: 0.0,
+      transparent: true,
+      opacity: 0.58,
+    });
+    this.clouds = [];
+    for (let i = 0; i < 8; i += 1) {
+      const g = new THREE.Group();
+      const p1 = new THREE.Mesh(new THREE.BoxGeometry(5.5 + (i % 3) * 1.4, 0.9, 3.2), this.cloudMat);
+      const p2 = new THREE.Mesh(new THREE.BoxGeometry(3.4, 1.25, 2.5), this.cloudMat);
+      p2.position.set(0.9, 0.55, 0.2);
+      const p3 = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.75, 2.2), this.cloudMat);
+      p3.position.set(-1.5, 0.35, -0.3);
+      g.add(p1, p2, p3);
+      g.position.set((i - 4) * 12, 22 + (i % 3) * 2.6, ((i * 19) % 60) - 30);
+      this.scene.add(g);
+      this.clouds.push(g);
+    }
   }
 
   buildResourceMeshes() {
     const cap = 160;
-    const matTrunk = new THREE.MeshStandardMaterial({ color: WORLD_PALETTE.trunk, map: this.textures.timber, roughness: 0.9 });
-    const matLeaf1 = new THREE.MeshStandardMaterial({ color: WORLD_PALETTE.foliageDark, roughness: 0.86 });
-    const matLeaf2 = new THREE.MeshStandardMaterial({ color: WORLD_PALETTE.foliageMid, roughness: 0.84 });
-    const matLeaf3 = new THREE.MeshStandardMaterial({ color: WORLD_PALETTE.foliageLight, roughness: 0.82 });
-    const matFood = new THREE.MeshStandardMaterial({ color: WORLD_PALETTE.foodBush, roughness: 0.85 });
+    this.matTrunk = new THREE.MeshStandardMaterial({ color: WORLD_PALETTE.trunk, map: this.textures.timber, roughness: 0.9 });
+    this.matLeaf1 = new THREE.MeshStandardMaterial({ color: WORLD_PALETTE.foliageDark, roughness: 0.86 });
+    this.matLeaf2 = new THREE.MeshStandardMaterial({ color: WORLD_PALETTE.foliageMid, roughness: 0.84 });
+    this.matLeaf3 = new THREE.MeshStandardMaterial({ color: WORLD_PALETTE.foliageLight, roughness: 0.82 });
+    this.matFood = new THREE.MeshStandardMaterial({ color: WORLD_PALETTE.foodBush, roughness: 0.85 });
     const matBerry = new THREE.MeshStandardMaterial({ color: WORLD_PALETTE.foodBerry, roughness: 0.55 });
     const matStone = new THREE.MeshStandardMaterial({ color: WORLD_PALETTE.stone, map: this.textures.stone, roughness: 0.88 });
     const matOre = new THREE.MeshStandardMaterial({ color: WORLD_PALETTE.ore, roughness: 0.5, metalness: 0.5 });
@@ -350,13 +429,13 @@ export class AgoraScene {
     shadowPlane.rotateX(-Math.PI / 2);
 
     this.resMeshes = {
-      woodTrunk: new THREE.InstancedMesh(new THREE.CylinderGeometry(0.11, 0.19, 1.05, 10), matTrunk, cap),
-      woodTier1: new THREE.InstancedMesh(new THREE.ConeGeometry(0.84, 1.25, 10), matLeaf1, cap),
-      woodTier2: new THREE.InstancedMesh(new THREE.ConeGeometry(0.64, 1.12, 10), matLeaf2, cap),
-      woodTier3: new THREE.InstancedMesh(new THREE.ConeGeometry(0.42, 0.92, 10), matLeaf3, cap),
+      woodTrunk: new THREE.InstancedMesh(new THREE.CylinderGeometry(0.11, 0.19, 1.05, 10), this.matTrunk, cap),
+      woodTier1: new THREE.InstancedMesh(new THREE.ConeGeometry(0.84, 1.25, 10), this.matLeaf1, cap),
+      woodTier2: new THREE.InstancedMesh(new THREE.ConeGeometry(0.64, 1.12, 10), this.matLeaf2, cap),
+      woodTier3: new THREE.InstancedMesh(new THREE.ConeGeometry(0.42, 0.92, 10), this.matLeaf3, cap),
       woodShadow: new THREE.InstancedMesh(shadowPlane, matShadow, cap),
-      foodBush: new THREE.InstancedMesh(new THREE.SphereGeometry(0.48, 10, 8), matFood, cap),
-      foodBush2: new THREE.InstancedMesh(new THREE.SphereGeometry(0.34, 10, 8), matLeaf2, cap),
+      foodBush: new THREE.InstancedMesh(new THREE.SphereGeometry(0.48, 10, 8), this.matFood, cap),
+      foodBush2: new THREE.InstancedMesh(new THREE.SphereGeometry(0.34, 10, 8), this.matLeaf2, cap),
       foodBerry: new THREE.InstancedMesh(new THREE.SphereGeometry(0.11, 8, 6), matBerry, cap),
       stone: new THREE.InstancedMesh(new THREE.DodecahedronGeometry(0.62, 1), matStone, cap),
       stoneSub: new THREE.InstancedMesh(new THREE.DodecahedronGeometry(0.38, 1), matStone, cap),
@@ -374,7 +453,6 @@ export class AgoraScene {
   }
 
   buildCitizenMeshes() {
-    // Sculpted draped architectural figurine silhouette via LatheGeometry (16 smooth radial segments)
     const profile = [
       new THREE.Vector2(0.25, 0.0),
       new THREE.Vector2(0.26, 0.14),
@@ -393,7 +471,6 @@ export class AgoraScene {
     this.citizenBodies.frustumCulled = false;
     this.scene.add(this.citizenBodies);
 
-    // Mantle collar for clear silhouette hierarchy
     const mantleGeo = new THREE.CylinderGeometry(0.14, 0.25, 0.18, 14);
     mantleGeo.translate(0, 0.74, 0);
     const mantleMat = new THREE.MeshStandardMaterial({ roughness: 0.78, metalness: 0.06 });
@@ -403,7 +480,6 @@ export class AgoraScene {
     this.citizenMantles.frustumCulled = false;
     this.scene.add(this.citizenMantles);
 
-    // Smooth sculpted head
     const headGeo = new THREE.SphereGeometry(0.14, 14, 12);
     headGeo.translate(0, 0.99, 0);
     const headMat = new THREE.MeshStandardMaterial({ color: WORLD_PALETTE.citizenSkin, roughness: 0.62 });
@@ -413,7 +489,32 @@ export class AgoraScene {
     this.citizenHeads.frustumCulled = false;
     this.scene.add(this.citizenHeads);
 
-    // Crisp faction crest diamond above head
+    // Articulated arms (swinging during walk, gesturing on debate/build/experiment)
+    const armGeo = new THREE.BoxGeometry(0.085, 0.34, 0.085);
+    armGeo.translate(0, -0.14, 0);
+    const armMat = new THREE.MeshStandardMaterial({ roughness: 0.74, metalness: 0.06 });
+    this.citizenLeftArms = new THREE.InstancedMesh(armGeo, armMat, MAX_CITIZENS);
+    this.citizenLeftArms.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.citizenLeftArms.castShadow = true;
+    this.citizenLeftArms.frustumCulled = false;
+    this.scene.add(this.citizenLeftArms);
+
+    this.citizenRightArms = new THREE.InstancedMesh(armGeo, armMat, MAX_CITIZENS);
+    this.citizenRightArms.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.citizenRightArms.castShadow = true;
+    this.citizenRightArms.frustumCulled = false;
+    this.scene.add(this.citizenRightArms);
+
+    // Carried resource cargo crate
+    const cargoGeo = new THREE.BoxGeometry(0.24, 0.2, 0.22);
+    const cargoMat = new THREE.MeshStandardMaterial({ roughness: 0.65, metalness: 0.14 });
+    this.citizenCargo = new THREE.InstancedMesh(cargoGeo, cargoMat, MAX_CITIZENS);
+    this.citizenCargo.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.citizenCargo.castShadow = true;
+    this.citizenCargo.frustumCulled = false;
+    this.scene.add(this.citizenCargo);
+
+    // Faction crest diamond
     const pipGeo = new THREE.OctahedronGeometry(0.085, 0);
     pipGeo.translate(0, 1.28, 0);
     const pipMat = new THREE.MeshStandardMaterial({ roughness: 0.3, metalness: 0.5 });
@@ -422,7 +523,7 @@ export class AgoraScene {
     this.citizenPips.frustumCulled = false;
     this.scene.add(this.citizenPips);
 
-    // Grounded soft contact shadow disc
+    // Contact shadow
     const shGeo = new THREE.PlaneGeometry(0.85, 0.85);
     shGeo.rotateX(-Math.PI / 2);
     shGeo.translate(0, 0.03, 0);
@@ -437,10 +538,82 @@ export class AgoraScene {
     this.citizenShadows.frustumCulled = false;
     this.scene.add(this.citizenShadows);
 
+    // Speaker overhead brass halo (visible in Social lens)
+    this.speakerHalo = new THREE.Mesh(
+      new THREE.TorusGeometry(0.42, 0.03, 8, 28),
+      this.mats.brass
+    );
+    this.speakerHalo.rotation.x = Math.PI * 0.5;
+    this.speakerHalo.visible = false;
+    this.scene.add(this.speakerHalo);
+
     this.citizenIndexMap = [];
   }
 
-  buildRainSystem() {
+  buildWildlifeMeshes() {
+    // Birds (flapping wings)
+    const birdBodyMat = new THREE.MeshStandardMaterial({ color: WORLD_PALETTE.birdBody, roughness: 0.8 });
+    const birdWingMat = new THREE.MeshStandardMaterial({ color: WORLD_PALETTE.birdWing, roughness: 0.85, side: THREE.DoubleSide });
+    this.birdBodies = new THREE.InstancedMesh(new THREE.BoxGeometry(0.11, 0.07, 0.34), birdBodyMat, MAX_BIRDS);
+    const wingGeo = new THREE.BoxGeometry(0.42, 0.022, 0.12);
+    wingGeo.translate(0.21, 0, 0);
+    this.birdWingL = new THREE.InstancedMesh(wingGeo, birdWingMat, MAX_BIRDS);
+    this.birdWingR = new THREE.InstancedMesh(wingGeo, birdWingMat, MAX_BIRDS);
+    for (const m of [this.birdBodies, this.birdWingL, this.birdWingR]) {
+      m.count = 0;
+      m.frustumCulled = false;
+      m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      this.scene.add(m);
+    }
+
+    // Grazing deer herds
+    const deerMat = new THREE.MeshStandardMaterial({ color: WORLD_PALETTE.deerBody, roughness: 0.86 });
+    const antlerMat = new THREE.MeshStandardMaterial({ color: WORLD_PALETTE.deerAntler, roughness: 0.72 });
+    const deerBodyGeo = new THREE.BoxGeometry(0.34, 0.36, 0.76);
+    deerBodyGeo.translate(0, 0.42, 0);
+    this.deerBodies = new THREE.InstancedMesh(deerBodyGeo, deerMat, MAX_DEER);
+    this.deerBodies.castShadow = true;
+
+    const deerHeadGeo = new THREE.BoxGeometry(0.22, 0.22, 0.3);
+    deerHeadGeo.translate(0, 0.72, 0.42);
+    this.deerHeads = new THREE.InstancedMesh(deerHeadGeo, antlerMat, MAX_DEER);
+    this.deerHeads.castShadow = true;
+    for (const m of [this.deerBodies, this.deerHeads]) {
+      m.count = 0;
+      m.frustumCulled = false;
+      m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      this.scene.add(m);
+    }
+  }
+
+  buildSmokeSystem() {
+    this.smokeState = [];
+    for (let i = 0; i < MAX_SMOKE; i += 1) {
+      this.smokeState.push({
+        active: false,
+        x: 0,
+        y: 0,
+        z: 0,
+        age: Math.random() * 4,
+        life: 3.5 + Math.random() * 2,
+      });
+    }
+    const geo = new THREE.DodecahedronGeometry(0.22, 0);
+    const mat = new THREE.MeshBasicMaterial({
+      color: WORLD_PALETTE.smokeWarm,
+      transparent: true,
+      opacity: 0.34,
+      depthWrite: false,
+    });
+    this.smokeMesh = new THREE.InstancedMesh(geo, mat, MAX_SMOKE);
+    this.smokeMesh.count = 0;
+    this.smokeMesh.frustumCulled = false;
+    this.smokeMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.scene.add(this.smokeMesh);
+  }
+
+  buildPrecipitationSystems() {
+    // Rain streaks
     const count = 300;
     const positions = new Float32Array(count * 6);
     for (let i = 0; i < count; i += 1) {
@@ -456,14 +629,74 @@ export class AgoraScene {
     }
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-    const mat = new THREE.LineBasicMaterial({
-      color: 0xc2b9a8,
-      transparent: true,
-      opacity: 0.36,
-    });
-    this.rainLines = new THREE.LineSegments(geo, mat);
+    this.rainLines = new THREE.LineSegments(
+      geo,
+      new THREE.LineBasicMaterial({ color: 0xc2b9a8, transparent: true, opacity: 0.36 })
+    );
     this.rainLines.visible = false;
     this.scene.add(this.rainLines);
+
+    // Seasonal floating motes (autumn leaves / winter snow)
+    const moteCount = 140;
+    const motePos = new Float32Array(moteCount * 3);
+    for (let i = 0; i < moteCount; i += 1) {
+      motePos[i * 3] = (Math.random() - 0.5) * 72;
+      motePos[i * 3 + 1] = Math.random() * 20;
+      motePos[i * 3 + 2] = (Math.random() - 0.5) * 72;
+    }
+    const moteGeo = new THREE.BufferGeometry();
+    moteGeo.setAttribute('position', new THREE.BufferAttribute(motePos, 3));
+    this.seasonalMoteMat = new THREE.PointsMaterial({
+      color: WORLD_PALETTE.snowFlake,
+      size: 0.35,
+      transparent: true,
+      opacity: 0.72,
+    });
+    this.seasonalMotes = new THREE.Points(moteGeo, this.seasonalMoteMat);
+    this.seasonalMotes.visible = false;
+    this.scene.add(this.seasonalMotes);
+  }
+
+  buildFireflySystem() {
+    const pos = new Float32Array(MAX_FIREFLIES * 3);
+    this.fireflySeeds = [];
+    for (let i = 0; i < MAX_FIREFLIES; i += 1) {
+      const z = (Math.random() - 0.5) * 58;
+      const side = i % 2 === 0 ? 1 : -1;
+      const x = getRiverCenterX(z) + side * (2.8 + Math.random() * 3.8);
+      const y = getElevation(x, z, this.sim.seed) + 0.55 + Math.random() * 1.1;
+      pos[i * 3] = x;
+      pos[i * 3 + 1] = y;
+      pos[i * 3 + 2] = z;
+      this.fireflySeeds.push({ x, y, z, phase: Math.random() * Math.PI * 2 });
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    this.fireflyMat = new THREE.PointsMaterial({
+      color: WORLD_PALETTE.fireflyGlow,
+      size: 0.34,
+      transparent: true,
+      opacity: 0.0,
+    });
+    this.fireflies = new THREE.Points(geo, this.fireflyMat);
+    this.scene.add(this.fireflies);
+  }
+
+  buildOverlayLines() {
+    const pos = new Float32Array(MAX_OVERLAY_SEGS * 6);
+    const col = new Float32Array(MAX_OVERLAY_SEGS * 6);
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    geo.setDrawRange(0, 0);
+    const mat = new THREE.LineBasicMaterial({
+      vertexColors: true,
+      transparent: true,
+      opacity: 0.78,
+    });
+    this.overlayLines = new THREE.LineSegments(geo, mat);
+    this.overlayLines.visible = false;
+    this.scene.add(this.overlayLines);
   }
 
   buildSelectionReticle() {
@@ -482,7 +715,6 @@ export class AgoraScene {
     const group = new THREE.Group();
     group.userData = { kind: 'building', id: b.id, type: b.type };
 
-    // Architectural masonry foundation pad
     const pad = new THREE.Mesh(
       new THREE.BoxGeometry(b.radius * 1.48, 0.2, b.radius * 1.48),
       this.mats.stoneDark
@@ -491,15 +723,13 @@ export class AgoraScene {
     pad.receiveShadow = true;
     group.add(pad);
 
-    // Stage 1: Blueprint corner stakes & perimeter cord
     const stakeGroup = new THREE.Group();
     stakeGroup.name = 'stage_blueprint';
-    const stakeMat = this.mats.brass;
     const stakeGeo = new THREE.CylinderGeometry(0.05, 0.06, 0.72, 8);
     const off = b.radius * 0.68;
     for (const sx of [-1, 1]) {
       for (const sz of [-1, 1]) {
-        const s = new THREE.Mesh(stakeGeo, stakeMat);
+        const s = new THREE.Mesh(stakeGeo, this.mats.brass);
         s.position.set(sx * off, 0.36, sz * off);
         s.castShadow = true;
         stakeGroup.add(s);
@@ -507,7 +737,6 @@ export class AgoraScene {
     }
     group.add(stakeGroup);
 
-    // Stage 2: Timber scaffolding frame
     const scafGroup = new THREE.Group();
     scafGroup.name = 'stage_scaffolding';
     for (const sx of [-1, 1]) {
@@ -528,7 +757,6 @@ export class AgoraScene {
     }
     group.add(scafGroup);
 
-    // Stage 3: Complete bespoke building model
     const doneGroup = new THREE.Group();
     doneGroup.name = 'stage_complete';
     buildCompleteBuilding(doneGroup, b, this.mats, this.rotatingParts);
@@ -540,20 +768,31 @@ export class AgoraScene {
 
   syncWorldVisuals(dt) {
     const sim = this.sim;
+    const motionMult = this.reducedMotion ? 0.15 : 1.0;
 
-    // 1. Animate river surface gently
+    // 1. River flow animation
     if (!sim.paused && this.textures.waterBump) {
-      this.textures.waterBump.offset.y += dt * 0.06 * Math.min(3, sim.speed);
-      this.textures.waterBump.offset.x += dt * 0.015;
+      this.textures.waterBump.offset.y += dt * 0.06 * Math.min(3, sim.speed) * motionMult;
+      this.textures.waterBump.offset.x += dt * 0.015 * motionMult;
     }
 
-    // 2. Solar lighting & atmospheric depth
+    // 2. Solar cycle, declination, celestial sky & atmospheric lighting
     const angle = sim.world.dayProgress * Math.PI * 2;
-    const sunY = Math.sin(angle);
+    const dec = sim.world.solarDeclination || 0;
+    const sunY = Math.sin(angle) + dec * 0.35;
     const daylight = Math.max(0, Math.min(1, (sunY + 0.18) / 0.85));
     const dusk = Math.max(0, 1 - Math.abs(sunY) * 3.2);
 
-    this.sunLight.position.set(Math.cos(angle) * 46, Math.max(11, sunY * 44 + 14), 24);
+    const sunX = Math.cos(angle) * 58;
+    const sunPosY = Math.max(10, sunY * 46 + 14);
+    const sunZ = 24 - dec * 22;
+    this.sunLight.position.set(sunX, sunPosY, sunZ);
+
+    this.sunDisc.position.set(Math.cos(angle) * 68, sunY * 48 + 8, 32 - dec * 28);
+    this.sunDisc.visible = sunY > -0.25;
+    this.moonDisc.position.set(-Math.cos(angle) * 64, -sunY * 42 + 12, -26 + dec * 18);
+    this.moonDisc.visible = daylight < 0.55;
+
     const isStorm = sim.world.weather === 'storm';
     const isRain = sim.world.weather === 'rain';
     const weatherDim = isStorm ? 0.56 : isRain ? 0.76 : 1.0;
@@ -562,8 +801,9 @@ export class AgoraScene {
     this.tempColor.setHex(WORLD_PALETTE.sunDay).lerp(new THREE.Color(WORLD_PALETTE.sunDusk), dusk * 0.78);
     if (daylight < 0.15) this.tempColor.setHex(WORLD_PALETTE.sunNight);
     this.sunLight.color.copy(this.tempColor);
-
     this.hemiLight.intensity = (0.48 + daylight * 0.54) * weatherDim;
+
+    this.starMat.opacity = Math.max(0, (0.38 - daylight) * 2.2) * (isStorm ? 0.25 : 1.0);
 
     const bgHex = this.theme === 'paper' ? WORLD_PALETTE.bgPaper : WORLD_PALETTE.bgDark;
     this.tempColor.setHex(bgHex);
@@ -575,11 +815,57 @@ export class AgoraScene {
     this.scene.background.copy(this.tempColor);
     this.scene.fog.color.copy(this.tempColor);
 
-    // Rain particles
+    // 3. Seasonal foliage & subtle winter frost tint
+    const season = sim.world.season || 'spring';
+    const foliageTargetHex = season === 'autumn'
+      ? WORLD_PALETTE.seasonAutumnFoliage
+      : season === 'winter'
+        ? WORLD_PALETTE.seasonWinterFoliage
+        : season === 'summer'
+          ? WORLD_PALETTE.seasonSummerFoliage
+          : WORLD_PALETTE.seasonSpringFoliage;
+    const lerpF = Math.min(1, dt * 0.8 + 0.02);
+    this.tempColor2.setHex(foliageTargetHex);
+    this.matLeaf2.color.lerp(this.tempColor2, lerpF);
+    this.tempColor2.setHex(season === 'winter' ? WORLD_PALETTE.seasonWinterGround : 0xffffff);
+    this.terrainMat.color.lerp(this.tempColor2, lerpF * 0.55);
+
+    // 4. Clouds drifting with wind
+    const cloudHex = isStorm || isRain ? WORLD_PALETTE.cloudStorm : WORLD_PALETTE.cloudLight;
+    this.cloudMat.color.lerp(this.tempColor2.setHex(cloudHex), 0.05);
+    this.cloudMat.opacity = isStorm ? 0.78 : isRain ? 0.65 : 0.46;
+    const wx = sim.world.windX || 0.5;
+    const wz = sim.world.windZ || 0.2;
+    for (let i = 0; i < this.clouds.length; i += 1) {
+      const cl = this.clouds[i];
+      if (!sim.paused) {
+        cl.position.x += wx * dt * 1.15 * motionMult;
+        cl.position.z += wz * dt * 1.15 * motionMult;
+        if (cl.position.x > 52) cl.position.x = -52;
+        if (cl.position.x < -52) cl.position.x = 52;
+        if (cl.position.z > 52) cl.position.z = -52;
+        if (cl.position.z < -52) cl.position.z = 52;
+      }
+    }
+
+    // 5. Footpath & ecology overlay refresh every ~1.5s
+    this.footpathTimer += dt;
+    if (this.footpathTimer >= 1.5) {
+      this.footpathTimer = 0;
+      updateFootpathTexture(
+        this.textures.footpath,
+        sim.world.trafficGrid,
+        sim.world.fertilityGrid,
+        GRID_RES,
+        this.lensMode === 'ecology'
+      );
+    }
+
+    // 6. Precipitation (rain, autumn leaves, winter snow)
     this.rainLines.visible = isRain || isStorm;
-    if (this.rainLines.visible) {
+    if (this.rainLines.visible && !sim.paused) {
       const pos = this.rainLines.geometry.attributes.position;
-      const fall = (isStorm ? 26 : 16) * dt;
+      const fall = (isStorm ? 26 : 16) * dt * motionMult;
       for (let i = 0; i < pos.count; i += 2) {
         let y = pos.getY(i) - fall;
         if (y < 0) y = 26;
@@ -589,11 +875,43 @@ export class AgoraScene {
       pos.needsUpdate = true;
     }
 
-    // 3. Resources InstancedMeshes (multi-tier conifers, sculpted groves & ore clusters)
-    let woodIdx = 0;
-    let foodIdx = 0;
-    let stoneIdx = 0;
-    let oreIdx = 0;
+    const showMotes = season === 'autumn' || season === 'winter';
+    this.seasonalMotes.visible = showMotes;
+    if (showMotes) {
+      this.seasonalMoteMat.color.setHex(season === 'winter' ? WORLD_PALETTE.snowFlake : WORLD_PALETTE.autumnLeaf);
+      this.seasonalMoteMat.size = season === 'winter' ? 0.36 : 0.28;
+      if (!sim.paused) {
+        const mp = this.seasonalMotes.geometry.attributes.position;
+        for (let i = 0; i < mp.count; i += 1) {
+          let x = mp.getX(i) + wx * dt * 1.4 * motionMult;
+          let y = mp.getY(i) - (season === 'winter' ? 2.2 : 1.5) * dt * motionMult;
+          let z = mp.getZ(i) + wz * dt * 1.4 * motionMult;
+          if (y < 0) y = 20;
+          if (x > 36) x = -36;
+          if (x < -36) x = 36;
+          if (z > 36) z = -36;
+          if (z < -36) z = 36;
+          mp.setXYZ(i, x, y, z);
+        }
+        mp.needsUpdate = true;
+      }
+    }
+
+    // 7. Fireflies along river at dusk/night in spring/summer
+    const fireflyVis = (season === 'spring' || season === 'summer') && daylight < 0.45 && !isStorm;
+    this.fireflyMat.opacity = fireflyVis ? Math.min(0.9, (0.45 - daylight) * 2.4) : 0;
+    if (fireflyVis) {
+      const fp = this.fireflies.geometry.attributes.position;
+      for (let i = 0; i < this.fireflySeeds.length; i += 1) {
+        const sd = this.fireflySeeds[i];
+        const t = sim.simTime * 1.3 + sd.phase;
+        fp.setXYZ(i, sd.x + Math.sin(t) * 0.6, sd.y + Math.sin(t * 1.7) * 0.3, sd.z + Math.cos(t * 0.8) * 0.6);
+      }
+      fp.needsUpdate = true;
+    }
+
+    // 8. Resources InstancedMeshes
+    let woodIdx = 0; let foodIdx = 0; let stoneIdx = 0; let oreIdx = 0;
     for (const r of sim.world.resources) {
       if (r.amount <= 4) continue;
       const scale = 0.58 + Math.min(0.62, (r.amount / r.maxAmount) * 0.62);
@@ -602,23 +920,18 @@ export class AgoraScene {
       if (r.type === 'wood' && woodIdx < 160) {
         this.tempObj.rotation.set(0, yaw, 0);
         this.tempObj.scale.setScalar(scale);
-
         this.tempObj.position.set(r.x, r.y + 0.52 * scale, r.z);
         this.tempObj.updateMatrix();
         this.resMeshes.woodTrunk.setMatrixAt(woodIdx, this.tempObj.matrix);
-
         this.tempObj.position.set(r.x, r.y + 1.24 * scale, r.z);
         this.tempObj.updateMatrix();
         this.resMeshes.woodTier1.setMatrixAt(woodIdx, this.tempObj.matrix);
-
         this.tempObj.position.set(r.x, r.y + 1.86 * scale, r.z);
         this.tempObj.updateMatrix();
         this.resMeshes.woodTier2.setMatrixAt(woodIdx, this.tempObj.matrix);
-
         this.tempObj.position.set(r.x, r.y + 2.4 * scale, r.z);
         this.tempObj.updateMatrix();
         this.resMeshes.woodTier3.setMatrixAt(woodIdx, this.tempObj.matrix);
-
         this.tempObj.position.set(r.x, r.y + 0.04, r.z);
         this.tempObj.updateMatrix();
         this.resMeshes.woodShadow.setMatrixAt(woodIdx, this.tempObj.matrix);
@@ -629,12 +942,10 @@ export class AgoraScene {
         this.tempObj.position.set(r.x, r.y + 0.34 * scale, r.z);
         this.tempObj.updateMatrix();
         this.resMeshes.foodBush.setMatrixAt(foodIdx, this.tempObj.matrix);
-
         this.tempObj.scale.setScalar(scale);
         this.tempObj.position.set(r.x + 0.28 * scale, r.y + 0.28 * scale, r.z - 0.16 * scale);
         this.tempObj.updateMatrix();
         this.resMeshes.foodBush2.setMatrixAt(foodIdx, this.tempObj.matrix);
-
         this.tempObj.position.set(r.x - 0.16 * scale, r.y + 0.56 * scale, r.z + 0.22 * scale);
         this.tempObj.updateMatrix();
         this.resMeshes.foodBerry.setMatrixAt(foodIdx, this.tempObj.matrix);
@@ -645,7 +956,6 @@ export class AgoraScene {
         this.tempObj.position.set(r.x, r.y + 0.28 * scale, r.z);
         this.tempObj.updateMatrix();
         this.resMeshes.stone.setMatrixAt(stoneIdx, this.tempObj.matrix);
-
         this.tempObj.scale.set(scale * 0.9, scale * 0.75, scale);
         this.tempObj.position.set(r.x + 0.42 * scale, r.y + 0.2 * scale, r.z + 0.26 * scale);
         this.tempObj.updateMatrix();
@@ -657,7 +967,6 @@ export class AgoraScene {
         this.tempObj.position.set(r.x, r.y + 0.38 * scale, r.z);
         this.tempObj.updateMatrix();
         this.resMeshes.ore.setMatrixAt(oreIdx, this.tempObj.matrix);
-
         this.tempObj.position.set(r.x - 0.2 * scale, r.y + 0.55 * scale, r.z + 0.18 * scale);
         this.tempObj.updateMatrix();
         this.resMeshes.oreVein.setMatrixAt(oreIdx, this.tempObj.matrix);
@@ -680,9 +989,15 @@ export class AgoraScene {
       this.resMeshes[key].instanceMatrix.needsUpdate = true;
     }
 
-    // 4. Buildings synchronization
+    // 9. Buildings & Era III Stone Bridge
+    if (!this.stoneBridgeMesh && sim.techState?.masonry_roads?.discovered) {
+      this.stoneBridgeMesh = createStoneBridge(getRiverCenterX(-12), -12, WATER_LEVEL, this.mats);
+      this.scene.add(this.stoneBridgeMesh);
+    }
+
     const aliveBIds = new Set();
     const litCandidates = [];
+    const smokeEmitters = [];
     for (const b of sim.buildings) {
       aliveBIds.add(b.id);
       let g = this.buildingMeshes.get(b.id);
@@ -702,8 +1017,14 @@ export class AgoraScene {
       }
       if (dn) dn.visible = b.stage === 'complete';
 
-      if (b.stage === 'complete' && ['campfire', 'house', 'road', 'plaza', 'library', 'observatory', 'power_station', 'telemetry_tower'].includes(b.type)) {
-        litCandidates.push(b);
+      if (b.stage === 'complete') {
+        if (['campfire', 'house', 'road', 'plaza', 'library', 'observatory', 'power_station', 'telemetry_tower'].includes(b.type)) {
+          litCandidates.push(b);
+        }
+        if (b.type === 'campfire') smokeEmitters.push({ x: b.x, y: b.y + 0.9, z: b.z });
+        else if (b.type === 'house') smokeEmitters.push({ x: b.x + 0.68, y: b.y + 3.0, z: b.z - 0.35 });
+        else if (b.type === 'workshop') smokeEmitters.push({ x: b.x + 0.95, y: b.y + 3.4, z: b.z - 0.65 });
+        else if (b.type === 'power_station') smokeEmitters.push({ x: b.x - 1.05, y: b.y + 4.2, z: b.z - 0.55 });
       }
     }
     for (const [id, g] of this.buildingMeshes.entries()) {
@@ -713,10 +1034,40 @@ export class AgoraScene {
       }
     }
 
-    // Window & lamp intensity responds naturally to dusk/night
+    // Smoke puffs rising from chimneys & campfires
+    let smokeIdx = 0;
+    for (let i = 0; i < this.smokeState.length; i += 1) {
+      const p = this.smokeState[i];
+      if (!sim.paused) p.age += dt * motionMult;
+      if (p.age >= p.life && smokeEmitters.length > 0) {
+        const em = smokeEmitters[i % smokeEmitters.length];
+        p.active = true;
+        p.x = em.x + (Math.random() - 0.5) * 0.25;
+        p.y = em.y;
+        p.z = em.z + (Math.random() - 0.5) * 0.25;
+        p.age = 0;
+        p.life = 2.8 + Math.random() * 1.8;
+      }
+      if (!p.active) continue;
+      if (!sim.paused) {
+        p.y += dt * 1.25 * motionMult;
+        p.x += wx * dt * 0.55 * motionMult;
+        p.z += wz * dt * 0.55 * motionMult;
+      }
+      const prog = Math.min(1, p.age / p.life);
+      const sc = (0.45 + prog * 1.45) * (1 - prog * 0.35);
+      this.tempObj.position.set(p.x, p.y, p.z);
+      this.tempObj.rotation.set(prog, prog * 0.6, 0);
+      this.tempObj.scale.setScalar(Math.max(0.01, sc));
+      this.tempObj.updateMatrix();
+      this.smokeMesh.setMatrixAt(smokeIdx, this.tempObj.matrix);
+      smokeIdx += 1;
+    }
+    this.smokeMesh.count = smokeIdx;
+    this.smokeMesh.instanceMatrix.needsUpdate = true;
+
     const lampStrength = Math.max(0, 1 - daylight * 1.1) * (isStorm ? 1.35 : 1.0);
     this.mats.windowWarm.emissiveIntensity = 0.28 + lampStrength * 1.45;
-
     for (let i = 0; i < MAX_WARM_LIGHTS; i += 1) {
       const pl = this.warmLights[i];
       const b = litCandidates[i];
@@ -728,7 +1079,7 @@ export class AgoraScene {
       }
     }
 
-    // 5. Anomaly Monoliths
+    // 10. Anomaly Monoliths
     const aliveMIds = new Set();
     for (const m of sim.world.monoliths) {
       aliveMIds.add(m.id);
@@ -745,22 +1096,77 @@ export class AgoraScene {
       }
     }
 
-    // 6. Rotating parts
+    // 11. Rotating parts
     for (const item of this.rotatingParts) {
       if (!sim.paused) {
-        item.obj.rotation[item.axis] += item.speed * dt * sim.speed * 0.5;
+        item.obj.rotation[item.axis] += item.speed * dt * sim.speed * 0.5 * motionMult;
       }
     }
 
-    // 7. Citizens InstancedMesh
+    // 12. Wildlife InstancedMeshes
+    const wl = sim.world.wildlife;
+    let bIdx = 0;
+    if (wl?.birds) {
+      for (let i = 0; i < wl.birds.length && bIdx < MAX_BIRDS; i += 1) {
+        const bd = wl.birds[i];
+        const yaw = Math.atan2(bd.vx, bd.vz);
+        const flap = Math.sin(bd.wingPhase) * 0.58;
+        this.tempObj.position.set(bd.x, bd.y, bd.z);
+        this.tempObj.rotation.set(0, yaw, 0);
+        this.tempObj.scale.setScalar(1);
+        this.tempObj.updateMatrix();
+        this.birdBodies.setMatrixAt(bIdx, this.tempObj.matrix);
+
+        this.tempObj.rotation.set(0, yaw, flap);
+        this.tempObj.updateMatrix();
+        this.birdWingR.setMatrixAt(bIdx, this.tempObj.matrix);
+
+        this.tempObj.rotation.set(0, yaw + Math.PI, -flap);
+        this.tempObj.updateMatrix();
+        this.birdWingL.setMatrixAt(bIdx, this.tempObj.matrix);
+        bIdx += 1;
+      }
+    }
+    this.birdBodies.count = bIdx;
+    this.birdWingL.count = bIdx;
+    this.birdWingR.count = bIdx;
+    this.birdBodies.instanceMatrix.needsUpdate = true;
+    this.birdWingL.instanceMatrix.needsUpdate = true;
+    this.birdWingR.instanceMatrix.needsUpdate = true;
+
+    let dIdx = 0;
+    if (wl?.deer) {
+      for (let i = 0; i < wl.deer.length && dIdx < MAX_DEER; i += 1) {
+        const dr = wl.deer[i];
+        const isMoving = Math.hypot(dr.vx, dr.vz) > 0.2;
+        const bob = isMoving ? Math.abs(Math.sin(sim.simTime * 7 + i)) * 0.06 : 0;
+        this.tempObj.position.set(dr.x, dr.y + bob, dr.z);
+        this.tempObj.rotation.set(0, dr.heading, 0);
+        this.tempObj.scale.setScalar(1);
+        this.tempObj.updateMatrix();
+        this.deerBodies.setMatrixAt(dIdx, this.tempObj.matrix);
+        this.deerHeads.setMatrixAt(dIdx, this.tempObj.matrix);
+        dIdx += 1;
+      }
+    }
+    this.deerBodies.count = dIdx;
+    this.deerHeads.count = dIdx;
+    this.deerBodies.instanceMatrix.needsUpdate = true;
+    this.deerHeads.instanceMatrix.needsUpdate = true;
+
+    // 13. Articulated Citizens InstancedMesh
     this.citizenIndexMap.length = 0;
     let cIdx = 0;
     const activeSpeech = [];
+    let speakerPos = null;
+    const speakerId = sim.culture?.speakerId;
+
     for (const c of sim.citizens) {
       if (!c.alive || cIdx >= MAX_CITIZENS) continue;
       this.citizenIndexMap.push(c.id);
 
-      const bob = Math.hypot(c.vx, c.vz) > 0.2 ? Math.abs(Math.sin(c.walkPhase)) * 0.065 : 0;
+      const isMoving = Math.hypot(c.vx, c.vz) > 0.2;
+      const bob = isMoving ? Math.abs(Math.sin(c.walkPhase)) * 0.065 : 0;
       const ageScale = c.age < 14 ? 0.72 : 1.0;
 
       this.tempObj.position.set(c.x, c.y + bob, c.z);
@@ -771,8 +1177,56 @@ export class AgoraScene {
       this.citizenBodies.setMatrixAt(cIdx, this.tempObj.matrix);
       this.citizenMantles.setMatrixAt(cIdx, this.tempObj.matrix);
       this.citizenHeads.setMatrixAt(cIdx, this.tempObj.matrix);
+
+      // Faction crest scales slightly up in epistemic lens
+      const pipScale = this.lensMode === 'epistemic'
+        ? ageScale * (0.9 + (c.epistemic.simulationSuspicion / 100) * 1.45)
+        : ageScale;
+      this.tempObj.scale.setScalar(pipScale);
+      this.tempObj.updateMatrix();
       this.citizenPips.setMatrixAt(cIdx, this.tempObj.matrix);
 
+      // Articulated swinging/gesturing arms
+      const sinH = Math.sin(c.heading);
+      const cosH = Math.cos(c.heading);
+      const isGesturing = c.currentAction === 'debate_plaza' || c.currentAction === 'build' || c.currentAction === 'run_experiment';
+      const swingL = isMoving ? Math.sin(c.walkPhase) * 0.58 : isGesturing ? -0.95 + Math.sin(sim.simTime * 5 + cIdx) * 0.28 : 0.08;
+      const swingR = isMoving ? -Math.sin(c.walkPhase) * 0.58 : isGesturing ? -1.1 - Math.sin(sim.simTime * 5 + cIdx) * 0.28 : 0.08;
+      const armOffset = 0.24 * ageScale;
+      const armY = c.y + bob + 0.68 * ageScale;
+
+      this.tempObj.scale.setScalar(ageScale);
+      this.tempObj.position.set(c.x + cosH * armOffset, armY, c.z - sinH * armOffset);
+      this.tempObj.rotation.set(swingL, c.heading, 0.14);
+      this.tempObj.updateMatrix();
+      this.citizenLeftArms.setMatrixAt(cIdx, this.tempObj.matrix);
+
+      this.tempObj.position.set(c.x - cosH * armOffset, armY, c.z + sinH * armOffset);
+      this.tempObj.rotation.set(swingR, c.heading, -0.14);
+      this.tempObj.updateMatrix();
+      this.citizenRightArms.setMatrixAt(cIdx, this.tempObj.matrix);
+
+      // Carried cargo crate
+      if (c.carriedItem) {
+        this.tempObj.position.set(c.x + sinH * 0.26 * ageScale, c.y + bob + 0.48 * ageScale, c.z + cosH * 0.26 * ageScale);
+        this.tempObj.rotation.set(0, c.heading, 0);
+        this.tempObj.scale.setScalar(ageScale);
+        this.tempObj.updateMatrix();
+        this.citizenCargo.setMatrixAt(cIdx, this.tempObj.matrix);
+        const cargoHex = c.carriedItem === 'wood' ? WORLD_PALETTE.cargoWood
+          : c.carriedItem === 'food' ? WORLD_PALETTE.cargoFood
+            : c.carriedItem === 'ore' ? WORLD_PALETTE.cargoOre
+              : WORLD_PALETTE.cargoStone;
+        this.citizenCargo.setColorAt(cIdx, this.tempColor.setHex(cargoHex));
+      } else {
+        this.tempObj.scale.setScalar(0.0001);
+        this.tempObj.position.set(0, -10, 0);
+        this.tempObj.updateMatrix();
+        this.citizenCargo.setMatrixAt(cIdx, this.tempObj.matrix);
+      }
+
+      // Ground contact shadow
+      this.tempObj.scale.setScalar(ageScale);
       this.tempObj.position.set(c.x, c.y + 0.01, c.z);
       this.tempObj.rotation.set(0, 0, 0);
       this.tempObj.updateMatrix();
@@ -783,29 +1237,53 @@ export class AgoraScene {
       const pipHex = WORLD_PALETTE.factionMarkers[c.epistemic.faction] || WORLD_PALETTE.factionMarkers.none;
       this.citizenBodies.setColorAt(cIdx, this.tempColor.setHex(tunicHex));
       this.citizenMantles.setColorAt(cIdx, this.tempColor.setHex(mantleHex));
+      this.citizenLeftArms.setColorAt(cIdx, this.tempColor.setHex(mantleHex));
+      this.citizenRightArms.setColorAt(cIdx, this.tempColor.setHex(mantleHex));
       this.citizenPips.setColorAt(cIdx, this.tempColor.setHex(pipHex));
+
+      if (c.id === speakerId) {
+        speakerPos = { x: c.x, y: c.y + 1.52, z: c.z };
+      }
 
       if (c.speech && activeSpeech.length < MAX_SPEECH_MARKERS) {
         activeSpeech.push(c);
       }
-
       cIdx += 1;
     }
+
     this.citizenBodies.count = cIdx;
     this.citizenMantles.count = cIdx;
     this.citizenHeads.count = cIdx;
+    this.citizenLeftArms.count = cIdx;
+    this.citizenRightArms.count = cIdx;
+    this.citizenCargo.count = cIdx;
     this.citizenPips.count = cIdx;
     this.citizenShadows.count = cIdx;
-    this.citizenBodies.instanceMatrix.needsUpdate = true;
-    this.citizenMantles.instanceMatrix.needsUpdate = true;
-    this.citizenHeads.instanceMatrix.needsUpdate = true;
-    this.citizenPips.instanceMatrix.needsUpdate = true;
-    this.citizenShadows.instanceMatrix.needsUpdate = true;
-    if (this.citizenBodies.instanceColor) this.citizenBodies.instanceColor.needsUpdate = true;
-    if (this.citizenMantles.instanceColor) this.citizenMantles.instanceColor.needsUpdate = true;
-    if (this.citizenPips.instanceColor) this.citizenPips.instanceColor.needsUpdate = true;
+    for (const m of [
+      this.citizenBodies,
+      this.citizenMantles,
+      this.citizenHeads,
+      this.citizenLeftArms,
+      this.citizenRightArms,
+      this.citizenCargo,
+      this.citizenPips,
+      this.citizenShadows,
+    ]) {
+      m.instanceMatrix.needsUpdate = true;
+      if (m.instanceColor) m.instanceColor.needsUpdate = true;
+    }
 
-    // 8. Selection reticle & Follow Cam
+    if (speakerPos && this.lensMode === 'social') {
+      this.speakerHalo.visible = true;
+      this.speakerHalo.position.set(speakerPos.x, speakerPos.y, speakerPos.z);
+    } else {
+      this.speakerHalo.visible = false;
+    }
+
+    // 14. 3D Analytical Overlay Lenses
+    this.updateOverlayLens(sim);
+
+    // 15. Selection reticle & Follow Cam
     let reticlePos = null;
     if (this.selectedEntity) {
       if (this.selectedEntity.kind === 'citizen') {
@@ -839,7 +1317,7 @@ export class AgoraScene {
       }
     }
 
-    // 9. Projected speech markers (non-overlapping, textContent only)
+    // 16. Projected speech markers
     const rect = this.canvas.getBoundingClientRect();
     const placed = [];
     for (let i = 0; i < MAX_SPEECH_MARKERS; i += 1) {
@@ -871,8 +1349,76 @@ export class AgoraScene {
     }
   }
 
+  updateOverlayLens(sim) {
+    if (this.lensMode === 'world' || this.lensMode === 'ecology') {
+      this.overlayLines.visible = false;
+      return;
+    }
+    this.overlayLines.visible = true;
+    const posArr = this.overlayLines.geometry.attributes.position.array;
+    const colArr = this.overlayLines.geometry.attributes.color.array;
+    let segCount = 0;
+
+    const addSeg = (x1, y1, z1, x2, y2, z2, hex) => {
+      if (segCount >= MAX_OVERLAY_SEGS) return;
+      const base = segCount * 6;
+      posArr[base] = x1; posArr[base + 1] = y1; posArr[base + 2] = z1;
+      posArr[base + 3] = x2; posArr[base + 4] = y2; posArr[base + 5] = z2;
+      this.tempColor.setHex(hex);
+      colArr[base] = this.tempColor.r; colArr[base + 1] = this.tempColor.g; colArr[base + 2] = this.tempColor.b;
+      colArr[base + 3] = this.tempColor.r; colArr[base + 4] = this.tempColor.g; colArr[base + 5] = this.tempColor.b;
+      segCount += 1;
+    };
+
+    const living = sim.citizens.filter((c) => c.alive);
+    const livingMap = new Map(living.map((c) => [c.id, c]));
+
+    if (this.lensMode === 'social') {
+      const seen = new Set();
+      for (const c of living) {
+        for (const r of Object.values(c.relationships || {})) {
+          if (r.kind !== 'ally' && r.kind !== 'kin' && r.kind !== 'mentor' && r.kind !== 'rival') continue;
+          const o = livingMap.get(r.targetId);
+          if (!o) continue;
+          const pairKey = c.id < o.id ? `${c.id}_${o.id}` : `${o.id}_${c.id}`;
+          if (seen.has(pairKey)) continue;
+          seen.add(pairKey);
+          const hex = r.kind === 'rival'
+            ? WORLD_PALETTE.linkRival
+            : r.kind === 'kin'
+              ? WORLD_PALETTE.linkKin
+              : WORLD_PALETTE.linkAlly;
+          addSeg(c.x, c.y + 0.9, c.z, o.x, o.y + 0.9, o.z, hex);
+        }
+      }
+    } else if (this.lensMode === 'epistemic') {
+      const mono = sim.world.monoliths[0];
+      const activeExps = getActiveExperiments(sim);
+      const expTarget = activeExps[0] ? getExperimentTargetCoords(sim, activeExps[0]) : null;
+      const obs = sim.buildings.find((b) => b.stage === 'complete' && (b.type === 'observatory' || b.type === 'telemetry_tower'));
+
+      for (const c of living) {
+        if (c.epistemic.simulationSuspicion >= 20 || c.epistemic.anomalyCount > 0) {
+          if (mono) addSeg(c.x, c.y + 1.25, c.z, mono.x, mono.y + 3.2, mono.z, WORLD_PALETTE.linkRival);
+          else if (expTarget) addSeg(c.x, c.y + 1.25, c.z, expTarget.x, 2.2, expTarget.z, WORLD_PALETTE.beamEpistemic);
+          else if (obs) addSeg(c.x, c.y + 1.25, c.z, obs.x, obs.y + 2.8, obs.z, WORLD_PALETTE.beamEpistemic);
+        }
+      }
+    }
+
+    this.overlayLines.geometry.setDrawRange(0, segCount * 2);
+    this.overlayLines.geometry.attributes.position.needsUpdate = true;
+    this.overlayLines.geometry.attributes.color.needsUpdate = true;
+  }
+
   setTheme(theme) {
     this.theme = theme === 'paper' ? 'paper' : 'dark';
+  }
+
+  setLensMode(mode) {
+    const allowed = ['world', 'social', 'epistemic', 'ecology'];
+    this.lensMode = allowed.includes(mode) ? mode : 'world';
+    this.footpathTimer = 10; // Force immediate redraw of footpath/fertility overlay
   }
 
   setSelectedEntity(entity) {

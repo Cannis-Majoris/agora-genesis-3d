@@ -28,6 +28,10 @@ const ALLOWED_ACTIONS = new Set([
   'explore_edge',
   'experiment_measure',
   'inspect_monolith',
+  'warm_by_fire',
+  'run_experiment',
+  'mentor_youth',
+  'stargaze',
 ]);
 
 function checkServerRateLimit() {
@@ -139,7 +143,7 @@ function stripJsonFences(text) {
   return fenced ? fenced[1].trim() : trimmed;
 }
 
-function validateLlmOutput(parsed) {
+export function validateLlmOutput(parsed) {
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
   const out = {};
   if (typeof parsed.action === 'string' && ALLOWED_ACTIONS.has(parsed.action)) {
@@ -159,6 +163,12 @@ function validateLlmOutput(parsed) {
   if (treatiseTitle && treatiseBody) {
     out.treatiseTitle = treatiseTitle;
     out.treatiseBody = treatiseBody;
+  }
+  const coinedTerm = sanitizeText(parsed.coinedTerm, 80);
+  const coinedMeaning = sanitizeText(parsed.coinedMeaning, 180);
+  if (coinedTerm && coinedMeaning) {
+    out.coinedTerm = coinedTerm;
+    out.coinedMeaning = coinedMeaning;
   }
   return Object.keys(out).length > 0 ? out : null;
 }
@@ -299,28 +309,43 @@ export default async function handler(req, res) {
     ? [
         'Tu es le module cognitif explicite d’un citoyen dans une simulation 3D de civilisation émergente (Agora Genesis).',
         'Tu ne prétends pas avoir de conscience réelle. Tu réponds uniquement en JSON valide.',
-        'Champs autorisés: speech (string), thought (string), beliefDelta (string), suspicionDelta (number entre -15 et 20), action (string optionnelle), treatiseTitle (string optionnelle), treatiseBody (string optionnelle).',
+        'Champs autorisés: speech (string), thought (string), beliefDelta (string), suspicionDelta (number entre -15 et 20), action (string optionnelle), treatiseTitle (string optionnelle), treatiseBody (string optionnelle), coinedTerm (string optionnelle), coinedMeaning (string optionnelle).',
         'Ne mentionne la simulation ou un Observateur que si suspicion >= 30 ou anomalies >= 1.',
       ].join(' ')
     : [
         'You are the explicit cognitive module of a citizen inside an emergent 3D civilization simulator (Agora Genesis).',
         'Do not claim real consciousness. Return valid JSON only.',
-        'Allowed keys: speech (string), thought (string), beliefDelta (string), suspicionDelta (number between -15 and 20), action (optional string), treatiseTitle (optional string), treatiseBody (optional string).',
+        'Allowed keys: speech (string), thought (string), beliefDelta (string), suspicionDelta (number between -15 and 20), action (optional string), treatiseTitle (optional string), treatiseBody (optional string), coinedTerm (optional string), coinedMeaning (optional string).',
         'Only question simulation/Observer origins if suspicion >= 30 or anomalyCount >= 1.',
       ].join(' ');
 
+  const worldCtx = payload.world && typeof payload.world === 'object' ? payload.world : {};
   const userPrompt = JSON.stringify({
     taskType,
     era: Number(payload.era) || 1,
+    world: {
+      season: sanitizeText(worldCtx.season, 20) || 'spring',
+      temperature: Number(worldCtx.temperature) || 16,
+      weather: sanitizeText(worldCtx.weather, 20) || 'clear',
+      activeDecree: sanitizeText(worldCtx.activeDecree, 40) || null,
+    },
     citizen: {
       name: sanitizeText(citizen.name, 80),
       age: Number(citizen.age) || 25,
       generation: Number(citizen.generation) || 1,
       vocation: sanitizeText(citizen.vocation, 40) || 'forager',
+      ambition: sanitizeText(citizen.ambition, 40) || 'master_craft',
       faction: sanitizeText(citizen.faction, 40) || 'none',
       suspicion: Number(citizen.suspicion) || 0,
       anomalyCount: Number(citizen.anomalyCount) || 0,
       worldUnderstanding: Number(citizen.worldUnderstanding) || 0,
+      mood: citizen.mood && typeof citizen.mood === 'object'
+        ? {
+            valence: Number(citizen.mood.valence) || 0,
+            stress: Number(citizen.mood.stress) || 0,
+            awe: Number(citizen.mood.awe) || 0,
+          }
+        : undefined,
       recentMemories: Array.isArray(citizen.recentMemories)
         ? citizen.recentMemories.slice(0, 4).map((m) => sanitizeText(m, 160)).filter(Boolean)
         : [],

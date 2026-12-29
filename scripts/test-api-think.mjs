@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import handler, { resolveProvider } from '../api/think.js';
+import handler, { resolveProvider, validateLlmOutput } from '../api/think.js';
 
 function createMockRes() {
   const headers = {};
@@ -125,7 +125,22 @@ async function run() {
     if (prevOidc !== undefined) process.env.VERCEL_OIDC_TOKEN = prevOidc;
   }
 
-  console.log('api/think.js tests PASSED (7/7 assertions).');
+  // 7. New BDI action & coined meme term validated cleanly
+  {
+    const out = validateLlmOutput({
+      action: 'run_experiment',
+      speech: 'Je mesure le cycle solaire.',
+      coinedTerm: 'Trame Solaire',
+      coinedMeaning: 'Hypothèse d’un temps périodique exact.',
+    });
+    assert.equal(out.action, 'run_experiment');
+    assert.equal(out.coinedTerm, 'Trame Solaire');
+    assert.equal(out.coinedMeaning, 'Hypothèse d’un temps périodique exact.');
+    const bad = validateLlmOutput({ action: 'shell_exec', coinedTerm: 'OnlyTerm' });
+    assert.equal(bad, null);
+  }
+
+  console.log('api/think.js tests PASSED (9/9 assertions).');
 }
 
 run().catch((err) => {

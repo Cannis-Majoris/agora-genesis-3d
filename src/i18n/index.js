@@ -105,6 +105,12 @@ export function translateRichEntry(entry) {
   if (params.f2Key) params.f2 = t(`factions.${params.f2Key}`);
   if (params.factionKey) params.faction = t(`factions.${params.factionKey}`);
   if (params.actionKey) params.action = t(`actions.${params.actionKey}`);
+  if (params.seasonKey) params.season = t(`seasons.${params.seasonKey}`);
+  if (params.decreeKey) params.decree = t(`decrees.${params.decreeKey}.name`);
+  if (params.experimentKey) params.experiment = t(`experiments.${params.experimentKey}.name`);
+  if (params.ambitionKey) params.ambition = t(`ambitions.${params.ambitionKey}`);
+  if (params.rawMeme) params.meme = params.rawMeme;
+  else if (params.memeKey) params.meme = t(`memes.${params.memeKey}.name`);
   if (params.lineKey) params.line = t(`sim.debateLines.${params.lineKey}`);
   if (params.eraNum) params.name = t(`eras.${params.eraNum}.name`);
   if (params.lostCount > 0) {

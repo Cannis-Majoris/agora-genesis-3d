@@ -19,6 +19,15 @@ const LINEAGES = [
 const SKILL_KEYS = ['foraging', 'masonry', 'farming', 'craft', 'scholarship', 'engineering', 'rhetoric'];
 const TRAIT_KEYS = ['curiosity', 'skepticism', 'sociability', 'diligence', 'creativity'];
 
+export const AMBITIONS = [
+  'master_craft',
+  'found_lineage',
+  'chart_cosmos',
+  'decode_reality',
+  'unite_polis',
+  'preserve_archive',
+];
+
 export function pickUniqueName(existingCitizens, rng) {
   const used = new Set(existingCitizens.filter((c) => c.alive).map((c) => c.givenName));
   const pool = GIVEN_NAMES.filter((n) => !used.has(n));
@@ -48,6 +57,56 @@ function clamp01(v) {
 
 function clamp100(v) {
   return Math.max(0, Math.min(100, v));
+}
+
+function chooseAmbition(traits, rng) {
+  const weights = [
+    ['master_craft', 0.25 + traits.diligence * 0.55 + traits.creativity * 0.35],
+    ['found_lineage', 0.25 + traits.sociability * 0.55 + (1 - traits.curiosity) * 0.2],
+    ['chart_cosmos', 0.2 + traits.curiosity * 0.65 + traits.creativity * 0.25],
+    ['decode_reality', 0.15 + traits.curiosity * 0.55 + traits.skepticism * 0.45],
+    ['unite_polis', 0.2 + traits.sociability * 0.65 + traits.diligence * 0.2],
+    ['preserve_archive', 0.2 + traits.diligence * 0.4 + traits.curiosity * 0.4],
+  ];
+  let total = 0;
+  for (const [, w] of weights) total += w;
+  let roll = rng.next() * total;
+  for (const [id, w] of weights) {
+    roll -= w;
+    if (roll <= 0) return id;
+  }
+  return AMBITIONS[0];
+}
+
+export function createBayesianState(traits, parentPrior = null) {
+  let prior = 0.02 + traits.curiosity * 0.04 - traits.skepticism * 0.025;
+  if (typeof parentPrior === 'number' && Number.isFinite(parentPrior)) {
+    prior = prior * 0.6 + parentPrior * 0.4;
+  }
+  prior = Math.max(0.005, Math.min(0.08, Math.round(prior * 1000) / 1000));
+  return {
+    prior,
+    logOdds: Math.round(Math.log(prior / (1 - prior)) * 1000) / 1000,
+    evidenceLog: [],
+  };
+}
+
+export function ensureCitizenExtensions(c) {
+  if (!c) return c;
+  if (typeof c.health !== 'number' || !Number.isFinite(c.health)) c.health = 90;
+  if (!c.mood || typeof c.mood !== 'object') {
+    c.mood = { valence: 0.25, arousal: 0.42, stress: 0.1, awe: 0 };
+  }
+  if (!c.ambition) c.ambition = AMBITIONS[0];
+  if (!Array.isArray(c.memes)) c.memes = [];
+  if (c.carriedItem === undefined) c.carriedItem = null;
+  if (c.lastDecision === undefined) c.lastDecision = null;
+  if (typeof c.experimentsJoined !== 'number') c.experimentsJoined = 0;
+  if (typeof c.treatisesAuthored !== 'number') c.treatisesAuthored = 0;
+  if (!c.epistemic.bayesian || typeof c.epistemic.bayesian !== 'object') {
+    c.epistemic.bayesian = createBayesianState(c.traits || { curiosity: 0.5, skepticism: 0.5 });
+  }
+  return c;
 }
 
 export function createCitizen({
@@ -99,6 +158,10 @@ export function createCitizen({
   const age = parents ? 0 : rng.int(17, 42);
   const maxAge = rng.int(64, 86);
   const y = getElevation(x, z, seed);
+  const parentPrior = parents && parents.length === 2
+    ? ((parents[0].epistemic?.bayesian?.prior || 0.025) + (parents[1].epistemic?.bayesian?.prior || 0.025)) * 0.5
+    : null;
+  const bayesian = createBayesianState(traits, parentPrior);
 
   const citizen = {
     id,
@@ -124,6 +187,14 @@ export function createCitizen({
     heading: rng.range(0, Math.PI * 2),
     walkPhase: rng.range(0, Math.PI * 2),
     vocation: 'forager',
+    ambition: chooseAmbition(traits, rng),
+    health: rng.range(84, 100),
+    mood: {
+      valence: Math.round(rng.range(0.1, 0.45) * 100) / 100,
+      arousal: Math.round(rng.range(0.3, 0.6) * 100) / 100,
+      stress: Math.round(rng.range(0.05, 0.2) * 100) / 100,
+      awe: 0,
+    },
     needs: {
       energy: rng.range(68, 96),
       hunger: rng.range(12, 34),
@@ -139,7 +210,9 @@ export function createCitizen({
       stone: 0,
       ore: 0,
     },
+    carriedItem: null,
     knownTechs: [],
+    memes: [],
     relationships: {},
     memories: [],
     reflection: {
@@ -151,6 +224,7 @@ export function createCitizen({
       rawText: null,
     },
     lastReflectionTick: tick,
+    lastDecision: null,
     currentAction: 'idle',
     actionTimer: 0,
     targetRef: null,
@@ -158,14 +232,19 @@ export function createCitizen({
     planParams: {},
     coreBeliefKey: 'sim.beliefGrounded',
     coreBeliefRaw: null,
-    speech: null, // { text, key, params, kind, expiresTick }
+    speech: null,
     directChatLog: [],
+    experimentsJoined: 0,
+    treatisesAuthored: 0,
     epistemic: {
-      worldUnderstanding: parents ? Math.min(35, Math.round((parents[0].epistemic.worldUnderstanding + parents[1].epistemic.worldUnderstanding) * 0.25)) : rng.int(6, 16),
+      worldUnderstanding: parents
+        ? Math.min(35, Math.round((parents[0].epistemic.worldUnderstanding + parents[1].epistemic.worldUnderstanding) * 0.25))
+        : rng.int(6, 16),
       anomalyCount: 0,
-      simulationSuspicion: 0,
+      simulationSuspicion: Math.round(bayesian.prior * 1000) / 10,
       faction: 'none',
       witnessedAnomalies: [],
+      bayesian,
       activeHypothesisKey: null,
       activeHypothesisRaw: null,
       edgeReached: false,
@@ -184,11 +263,53 @@ export function createCitizen({
   return citizen;
 }
 
-export function addMemory(citizen, entry, maxMemories = 60) {
-  citizen.memories.unshift(entry);
+export function addMemory(citizen, entry, maxMemories = 70) {
+  const normalized = {
+    tags: [],
+    valence: 0,
+    importance: 0.4,
+    ...entry,
+  };
+  citizen.memories.unshift(normalized);
   if (citizen.memories.length > maxMemories) {
     citizen.memories.length = maxMemories;
   }
+}
+
+export function retrieveRelevantMemories(citizen, currentTick, queryTags = [], topK = 4) {
+  const mems = citizen?.memories;
+  if (!Array.isArray(mems) || mems.length === 0) return [];
+  const qSet = new Set(queryTags);
+  const scored = mems.map((m) => {
+    const recency = Math.exp(-Math.max(0, currentTick - (m.tick || 0)) / 140);
+    const imp = Math.max(0, Math.min(1, m.importance ?? 0.4));
+    let overlap = 0;
+    if (qSet.size > 0 && Array.isArray(m.tags) && m.tags.length > 0) {
+      let hits = 0;
+      for (const tg of m.tags) {
+        if (qSet.has(tg)) hits += 1;
+      }
+      overlap = hits / qSet.size;
+    }
+    if (qSet.has(m.type)) {
+      overlap = Math.max(overlap, 0.7);
+    }
+    const score = 0.45 * recency + 0.35 * imp + 0.2 * overlap;
+    return { m, score };
+  });
+  scored.sort((a, b) => b.score - a.score);
+  return scored.slice(0, topK).map((s) => s.m);
+}
+
+export function updateMood(citizen, { dValence = 0, dArousal = 0, dStress = 0, dAwe = 0 } = {}) {
+  if (!citizen) return;
+  if (!citizen.mood) {
+    citizen.mood = { valence: 0.2, arousal: 0.4, stress: 0.1, awe: 0 };
+  }
+  citizen.mood.valence = Math.max(-1, Math.min(1, Math.round((citizen.mood.valence + dValence) * 100) / 100));
+  citizen.mood.arousal = Math.max(0, Math.min(1, Math.round((citizen.mood.arousal + dArousal) * 100) / 100));
+  citizen.mood.stress = Math.max(0, Math.min(1, Math.round((citizen.mood.stress + dStress) * 100) / 100));
+  citizen.mood.awe = Math.max(0, Math.min(1, Math.round((citizen.mood.awe + dAwe) * 100) / 100));
 }
 
 export function updateRelationship(a, b, deltaAffinity, deltaTrust, kindHint = null) {

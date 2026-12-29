@@ -538,3 +538,43 @@ export function createRiverBridge(cx, z, y, mats) {
   group.position.set(cx, y, z);
   return group;
 }
+
+export function createStoneBridge(cx, z, y, mats) {
+  const group = new THREE.Group();
+  const span = 7.4;
+  for (const sx of [-span * 0.5, span * 0.5]) {
+    const pier = new THREE.Mesh(new THREE.BoxGeometry(1.3, 1.0, 2.5), mats.stoneDark);
+    pier.position.set(sx, 0.3, 0);
+    group.add(pier);
+  }
+  const segs = 11;
+  for (let i = 0; i < segs; i += 1) {
+    const t = i / (segs - 1) - 0.5;
+    const x = t * span;
+    const archY = 0.65 + Math.cos(t * Math.PI) * 0.72;
+    const slab = new THREE.Mesh(new THREE.BoxGeometry(span / segs + 0.1, 0.2, 2.25), mats.stone);
+    slab.position.set(x, archY, 0);
+    slab.rotation.z = -Math.sin(t * Math.PI) * 0.24;
+    group.add(slab);
+    for (const sz of [-1.05, 1.05]) {
+      const parapet = new THREE.Mesh(new THREE.BoxGeometry(span / segs + 0.08, 0.42, 0.16), mats.stoneDark);
+      parapet.position.set(x, archY + 0.28, sz);
+      parapet.rotation.z = -Math.sin(t * Math.PI) * 0.24;
+      group.add(parapet);
+    }
+  }
+  // Brass lanterns at bridge entrances
+  for (const sx of [-span * 0.46, span * 0.46]) {
+    for (const sz of [-1.05, 1.05]) {
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.055, 1.15, 8), mats.iron);
+      post.position.set(sx, 1.32, sz);
+      group.add(post);
+      const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.18, 0.16), mats.windowWarm);
+      lamp.position.set(sx, 1.96, sz);
+      group.add(lamp);
+    }
+  }
+  markShadows(group, true, true);
+  group.position.set(cx, y, z);
+  return group;
+}

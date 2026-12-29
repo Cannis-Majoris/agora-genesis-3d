@@ -9,6 +9,15 @@ import {
   DAYS_PER_YEAR,
   WORLD_HALF,
 } from './world.js';
+import {
+  stepEcology,
+  stepWildlife,
+  regenerateResourcesDaily,
+  createSpatialGrids,
+  createInitialWildlife,
+  computeClimate,
+} from './ecology.js';
+import { computeSteeredStep } from './navigation.js';
 import { createTechState, TECH_TREE, checkEraAdvancement } from './techTree.js';
 import {
   createBuilding,
@@ -17,8 +26,10 @@ import {
 } from './buildings.js';
 import {
   createCitizen,
+  ensureCitizenExtensions,
   addMemory,
   updateRelationship,
+  updateMood,
 } from './citizen.js';
 import {
   chooseNextTask,
@@ -33,6 +44,13 @@ import {
   propagateObserverMatterSpawn,
   propagateObserverWeatherShift,
 } from './awakening.js';
+import {
+  createCultureState,
+  coinMeme,
+  electSpeaker,
+  holdCivicCouncil,
+} from './culture.js';
+import { createTelemetryState, recordTelemetrySample } from './telemetry.js';
 import { createLlmBridge } from './llmBridge.js';
 
 const SAVE_STORAGE_KEY = 'agora_genesis_save_v1';
@@ -70,6 +88,9 @@ export class Simulation {
     this.citizens = [];
     this.chronicle = [];
     this.archive = [];
+    this.culture = createCultureState();
+    this.experiments = [];
+    this.telemetry = createTelemetryState();
 
     // Seed initial campfire + first shelter blueprint so citizens start visibly purposeful
     this.buildings.push(createBuilding(`bld_${this.nextBuildingId++}`, 'campfire', 4, 2, seed, true));
@@ -100,13 +121,20 @@ export class Simulation {
       this.citizens.push(c);
     }
 
-    // Seed a couple of natural baseline relationships among founders
+    // Seed baseline relationships among founders
     for (let i = 0; i < this.citizens.length; i += 1) {
       const a = this.citizens[i];
       const b = this.citizens[(i + 1) % this.citizens.length];
       updateRelationship(a, b, 12, 20);
       updateRelationship(b, a, 12, 20);
     }
+
+    // Seed initial hearth meme and speaker so culture is immediately alive
+    if (this.citizens[0]) {
+      coinMeme(this, this.citizens[0], 'social');
+    }
+    electSpeaker(this);
+    recordTelemetrySample(this);
 
     this.logChronicle('social', 'sim.initialChronicle', { count: initialCount });
     this.emitChange('reset');
@@ -137,7 +165,7 @@ export class Simulation {
       rawText,
     };
     this.chronicle.unshift(entry);
-    if (this.chronicle.length > 160) this.chronicle.length = 160;
+    if (this.chronicle.length > 180) this.chronicle.length = 180;
     return entry;
   }
 
@@ -147,6 +175,7 @@ export class Simulation {
 
   onDiscovery(tech, inventor) {
     this.emitChange('discovery');
+    if (this.onAudioChime) this.onAudioChime('discovery');
     if (this.onToast) {
       this.onToast('toasts.discovery', {
         techKey: tech.id,
@@ -161,6 +190,7 @@ export class Simulation {
       era: this.era,
       eraNum: this.era,
     });
+    if (this.onAudioChime) this.onAudioChime('era');
     this.emitChange('era');
     if (this.onToast) {
       this.onToast('toasts.eraAdvanced', {
@@ -241,9 +271,47 @@ export class Simulation {
     this.world.weather = next;
     this.world.weatherTimer = 50;
     this.world.weatherChangedTick = this.tick;
+    computeClimate(this.world, this.tick);
     propagateObserverWeatherShift(this, next);
     this.emitChange('god');
     return next;
+  }
+
+  triggerEcologicalPulse(kind) {
+    const mode = kind === 'drought' ? 'drought' : 'bloom';
+    this.world.ecologyPulse = { kind: mode, remaining: 48 };
+    if (mode === 'bloom') {
+      for (const r of this.world.resources) {
+        if (r.type === 'food' || r.type === 'wood') {
+          r.amount = Math.min(r.maxAmount, r.amount + 22);
+        }
+      }
+      this.logChronicle('social', 'sim.ecoBloom', {});
+    } else {
+      for (const r of this.world.resources) {
+        if (r.type === 'food') {
+          r.amount = Math.max(8, Math.round(r.amount * 0.65));
+        }
+      }
+      this.logChronicle('anomaly', 'sim.ecoDrought', {});
+    }
+    computeClimate(this.world, this.tick);
+    // Observant citizens detect sudden ecological shift
+    const living = this.citizens.filter((c) => c.alive);
+    let noticed = 0;
+    for (const c of living) {
+      if (c.traits.curiosity > 0.52 || c.skills.farming > 20 || c.epistemic.anomalyCount > 0) {
+        if (this.rng.chance(0.45)) {
+          recordAnomaly(this, c, 'weather_shift', {
+            params: { weatherKey: mode === 'bloom' ? 'clear' : 'storm' },
+          });
+          noticed += 1;
+          if (noticed >= 3) break;
+        }
+      }
+    }
+    this.emitChange('god');
+    return mode;
   }
 
   dropMonolith(x = null, z = null) {
@@ -274,7 +342,6 @@ export class Simulation {
       name: 'Observateur',
       pct: '—',
     });
-    // Alert nearby curious citizens to walk toward it
     for (const c of this.citizens) {
       if (!c.alive) continue;
       if (Math.hypot(c.x - monolith.x, c.z - monolith.z) < 20 && c.traits.curiosity > 0.35) {
@@ -344,15 +411,18 @@ export class Simulation {
       day: this.world.day,
       type: 'social',
       importance: 0.78,
+      tags: ['observer', 'chat'],
+      valence: 0.15,
       key: null,
       params: {},
       rawText: clean,
     });
 
-    // Slight epistemic bump if citizen is already curious/aware
     if (c.epistemic.anomalyCount > 0 || /(observ|simulat|architect|temps|time|mur|wall|code)/i.test(clean)) {
-      c.epistemic.simulationSuspicion = Math.min(100, Math.round((c.epistemic.simulationSuspicion + 4.5) * 10) / 10);
-      c.epistemic.worldUnderstanding = Math.min(100, Math.round((c.epistemic.worldUnderstanding + 2) * 10) / 10);
+      recordAnomaly(this, c, 'unattributed_whisper', {
+        rawText: clean,
+        params: { text: clean.slice(0, 120) },
+      });
     }
 
     const localReply = composeLocalDirectReply(this, c, clean, false);
@@ -391,23 +461,23 @@ export class Simulation {
         this.world.day = 1;
         this.world.year += 1;
       }
-      // Subtle resource regeneration every new day
-      for (const r of this.world.resources) {
-        if (r.amount < r.maxAmount) {
-          r.amount = Math.min(r.maxAmount, r.amount + (r.type === 'food' ? 7 : r.type === 'wood' ? 5 : 2));
-        }
-      }
+      regenerateResourcesDaily(this);
     }
 
     // 2. Natural weather drift
     this.world.weatherTimer -= TICK_DT;
     if (this.world.weatherTimer <= 0) {
       const roll = this.rng.next();
-      this.world.weather = roll < 0.68 ? 'clear' : roll < 0.9 ? 'rain' : 'storm';
+      const winterBias = this.world.season === 'winter' ? 0.54 : 0.68;
+      this.world.weather = roll < winterBias ? 'clear' : roll < 0.9 ? 'rain' : 'storm';
       this.world.weatherTimer = this.rng.range(48, 96);
     }
 
-    // 3. Autonomous blueprint placement
+    // 3. Biosphere, microclimate, spatial grids & wildlife
+    stepEcology(this, TICK_DT);
+    stepWildlife(this, TICK_DT);
+
+    // 4. Autonomous blueprint placement
     this.blueprintTimer -= TICK_DT;
     if (this.blueprintTimer <= 0) {
       this.blueprintTimer = 10;
@@ -423,14 +493,15 @@ export class Simulation {
       }
     }
 
-    // 4. Update citizens
+    // 5. Update citizens
+    const isStorm = this.world.weather === 'storm';
+    const isCold = (this.world.temperature ?? 16) <= 4;
     const living = [];
     for (let i = 0; i < this.citizens.length; i += 1) {
       const c = this.citizens[i];
       if (!c.alive) continue;
       living.push(c);
 
-      // Cooldowns
       c.cooldowns.talk = Math.max(0, c.cooldowns.talk - TICK_DT);
       c.cooldowns.research = Math.max(0, c.cooldowns.research - TICK_DT);
       c.cooldowns.debate = Math.max(0, c.cooldowns.debate - TICK_DT);
@@ -440,14 +511,14 @@ export class Simulation {
         c.speech = null;
       }
 
-      // Aging (1 year every ~2 full days = 80 sim seconds for visible generational turnover)
+      // Aging
       c.ageAccum += TICK_DT;
       if (c.ageAccum >= SOLAR_PERIOD * 2.5) {
         c.ageAccum = 0;
         c.age += 1;
         if (c.age >= c.maxAge) {
           c.alive = false;
-          // Count unarchived personal discoveries
+          this.telemetry.totalDeaths = (this.telemetry.totalDeaths || 0) + 1;
           let lostCount = 0;
           for (const tid of c.knownTechs) {
             const others = this.citizens.filter((o) => o.alive && o.id !== c.id && o.knownTechs.includes(tid));
@@ -464,31 +535,35 @@ export class Simulation {
         }
       }
 
-      // Needs update
-      const isStorm = this.world.weather === 'storm';
+      // Needs & health homeostasis
       c.needs.hunger = Math.min(100, c.needs.hunger + TICK_DT * 0.42);
-      c.needs.energy = Math.max(0, c.needs.energy - TICK_DT * (c.currentAction === 'rest' ? -0.4 : isStorm ? 0.55 : 0.32));
+      c.needs.energy = Math.max(0, c.needs.energy - TICK_DT * (c.currentAction === 'rest' ? -0.42 : isStorm ? 0.52 : 0.3));
       c.needs.social = Math.max(0, c.needs.social - TICK_DT * 0.22);
-      c.needs.shelter = Math.max(0, c.needs.shelter - TICK_DT * (isStorm ? 0.48 : 0.14));
+      c.needs.shelter = Math.max(0, c.needs.shelter - TICK_DT * (isCold ? 0.56 : isStorm ? 0.45 : 0.14));
 
-      // Movement toward target
+      if (c.needs.hunger > 88 || (isCold && c.needs.shelter < 15)) {
+        c.health = Math.max(15, (c.health ?? 90) - TICK_DT * 0.18);
+        updateMood(c, { dValence: -0.004, dStress: 0.005 });
+      } else if (c.health < 100 && c.needs.hunger < 55 && c.needs.shelter > 35) {
+        c.health = Math.min(100, (c.health ?? 90) + TICK_DT * 0.08);
+      }
+
+      // Bridge-aware steering movement toward target
       const dx = c.targetX - c.x;
       const dz = c.targetZ - c.z;
       const d = Math.hypot(dx, dz);
 
-      if (d > 0.75) {
-        const moveSpeed = c.currentAction === 'explore_edge' ? 3.8 : 2.8;
-        const stepLen = Math.min(d, moveSpeed * TICK_DT);
-        let nx = c.x + (dx / d) * stepLen;
-        let nz = c.z + (dz / d) * stepLen;
-        const clamped = clampToWorld(nx, nz, 1.5);
-        c.vx = (clamped.x - c.x) / TICK_DT;
-        c.vz = (clamped.z - c.z) / TICK_DT;
-        c.x = clamped.x;
-        c.z = clamped.z;
+      if (d > 0.78) {
+        const step = computeSteeredStep(this, c, TICK_DT);
+        c.vx = step.vx;
+        c.vz = step.vz;
+        c.x = step.nx;
+        c.z = step.nz;
         c.y = getElevation(c.x, c.z, this.seed);
-        c.heading = Math.atan2(c.vx, c.vz);
-        c.walkPhase += stepLen * 2.4;
+        if (step.stepLen > 0.01) {
+          c.heading = Math.atan2(c.vx, c.vz);
+          c.walkPhase += step.stepLen * 2.4;
+        }
       } else {
         c.vx = 0;
         c.vz = 0;
@@ -512,7 +587,7 @@ export class Simulation {
       }
     }
 
-    // 5. Peer-to-peer conversations (sample small pair budget per tick)
+    // 6. Peer-to-peer conversations
     const pairChecks = Math.min(6, living.length);
     for (let k = 0; k < pairChecks; k += 1) {
       const a = living[this.rng.int(0, living.length - 1)];
@@ -527,7 +602,7 @@ export class Simulation {
       }
     }
 
-    // 6. Births & generational turnover
+    // 7. Births & generational turnover
     this.birthTimer -= TICK_DT;
     if (this.birthTimer <= 0) {
       this.birthTimer = 36;
@@ -538,7 +613,13 @@ export class Simulation {
           const p1 = this.rng.pick(adults);
           const p2 = adults.find((c) => c.id !== p1.id) || adults[0];
           const gen = Math.max(p1.generation, p2.generation) + 1;
-          const clamped = clampToWorld(p1.x + this.rng.range(-2, 2), p1.z + this.rng.range(-2, 2), 3);
+          let childX = p1.x + this.rng.range(-2, 2);
+          let childZ = p1.z + this.rng.range(-2, 2);
+          if (isInRiver(childX, childZ, 0.8)) {
+            childX = p1.x;
+            childZ = p1.z;
+          }
+          const clamped = clampToWorld(childX, childZ, 3);
           const child = createCitizen({
             id: `cit_${this.nextCitizenId++}`,
             index: aliveList.length,
@@ -553,12 +634,18 @@ export class Simulation {
             day: this.world.day,
             tick: this.tick,
           });
-          // Inherit starter knowledge from parents / library
           const hasLib = this.buildings.some((b) => b.stage === 'complete' && b.type === 'library');
           for (const tid of p1.knownTechs) {
             if ((hasLib || this.rng.chance(0.55)) && !child.knownTechs.includes(tid)) {
               child.knownTechs.push(tid);
             }
+          }
+          // Inherit starter cultural meme from parent
+          if (Array.isArray(p1.memes) && p1.memes.length > 0 && this.rng.chance(0.65)) {
+            const inheritedId = this.rng.pick(p1.memes);
+            child.memes.push(inheritedId);
+            const mObj = this.culture?.memes?.find((m) => m.id === inheritedId);
+            if (mObj && !mObj.adopters.includes(child.id)) mObj.adopters.push(child.id);
           }
           updateRelationship(child, p1, 60, 80, 'kin');
           updateRelationship(child, p2, 60, 80, 'kin');
@@ -566,6 +653,7 @@ export class Simulation {
           updateRelationship(p2, child, 60, 80, 'kin');
           this.citizens.push(child);
           this.world.stockpile.food -= 16;
+          this.telemetry.totalBirths = (this.telemetry.totalBirths || 0) + 1;
           this.logChronicle('birth', 'sim.birth', {
             name: child.name,
             lineage: child.lineage,
@@ -577,19 +665,27 @@ export class Simulation {
       }
     }
 
-    // 7. Trim dead citizens if array grows very large
+    // 8. Trim dead citizens if array grows very large
     if (this.citizens.length > 96) {
       this.citizens = this.citizens.filter((c) => c.alive);
     }
 
-    // 8. Pump optional LLM queue periodically
+    // 9. Civic council & telemetry sampling
+    if (this.tick % 90 === 0) {
+      holdCivicCouncil(this);
+    }
+    if (this.tick % 16 === 0) {
+      recordTelemetrySample(this);
+    }
+
+    // 10. Pump optional LLM queue periodically
     this.llmPumpTimer += TICK_DT;
     if (this.llmPumpTimer >= 1.5) {
       this.llmPumpTimer = 0;
       this.llm.pump(this);
     }
 
-    // Periodic era safety check
+    // 11. Periodic era safety check
     if (this.tick % 40 === 0 && checkEraAdvancement(this)) {
       this.onEraAdvanced();
     }
@@ -613,7 +709,7 @@ export class Simulation {
 
   serialize() {
     return JSON.stringify({
-      version: 1,
+      version: 2,
       seed: this.seed,
       rngState: this.rng.getState(),
       tick: this.tick,
@@ -637,12 +733,15 @@ export class Simulation {
       citizens: this.citizens,
       chronicle: this.chronicle,
       archive: this.archive,
+      culture: this.culture,
+      experiments: this.experiments,
+      telemetry: this.telemetry,
     });
   }
 
   deserialize(rawJson) {
     const data = JSON.parse(rawJson);
-    if (!data || data.version !== 1 || !Array.isArray(data.citizens) || !data.world) {
+    if (!data || (data.version !== 1 && data.version !== 2) || !Array.isArray(data.citizens) || !data.world) {
       throw new Error('Invalid save format');
     }
     this.seed = data.seed || 20261228;
@@ -663,12 +762,30 @@ export class Simulation {
     this.birthTimer = Number(data.birthTimer) || 20;
     this.blueprintTimer = Number(data.blueprintTimer) || 6;
     this.world = data.world;
+
+    // Backfill v2 biosphere fields for v1 saves
+    if (!Array.isArray(this.world.trafficGrid) || !Array.isArray(this.world.fertilityGrid)) {
+      const grids = createSpatialGrids(this.seed);
+      this.world.trafficGrid = grids.trafficGrid;
+      this.world.fertilityGrid = grids.fertilityGrid;
+    }
+    if (!this.world.wildlife) {
+      this.world.wildlife = createInitialWildlife(this.rng, this.seed);
+    }
+    computeClimate(this.world, this.tick);
+
     this.techState = data.techState || createTechState();
     this.techProgress = data.techProgress || {};
     this.buildings = data.buildings || [];
-    this.citizens = data.citizens || [];
+    this.citizens = (data.citizens || []).map((c) => ensureCitizenExtensions(c));
     this.chronicle = data.chronicle || [];
     this.archive = data.archive || [];
+    this.culture = data.culture || createCultureState();
+    this.experiments = Array.isArray(data.experiments) ? data.experiments : [];
+    this.telemetry = data.telemetry || createTelemetryState();
+    if (!this.telemetry.history || this.telemetry.history.length === 0) {
+      recordTelemetrySample(this);
+    }
     this.emitChange('load');
   }
 

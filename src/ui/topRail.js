@@ -2,7 +2,17 @@ import { el, svgMark, svgIcon } from './dom.js';
 import { t, getLang, setLang } from '../i18n/index.js';
 import { TECH_TREE } from '../sim/techTree.js';
 
-export function createTopRail({ sim, getTheme, onToggleTheme, onToggleChronicle, onToggleInspector, onOpenLlm, onOpenSave }) {
+export function createTopRail({
+  sim,
+  getTheme,
+  getAudioEnabled,
+  onToggleTheme,
+  onToggleAudio,
+  onToggleChronicle,
+  onToggleInspector,
+  onOpenLlm,
+  onOpenSave,
+}) {
   const eraVal = el('span', { className: 'metric-value', text: 'I' });
   const clockVal = el('span', { className: 'metric-value', text: 'A1 J1' });
   const popVal = el('span', { className: 'metric-value', text: '0' });
@@ -61,6 +71,15 @@ export function createTopRail({ sim, getTheme, onToggleTheme, onToggleChronicle,
     onClick: onToggleTheme,
   });
 
+  const audioIconHost = el('span', { style: 'display:inline-flex;' }, [svgIcon('audioOff')]);
+  const audioText = el('span');
+  const audioBtn = el('button', {
+    id: 'btn-audio-toggle',
+    type: 'button',
+    className: 'btn btn-sm',
+    onClick: onToggleAudio,
+  }, [audioIconHost, audioText]);
+
   const llmDot = el('span', { className: 'mode-dot', dataset: { state: 'local' } });
   const llmText = el('span');
   const llmBtn = el('button', {
@@ -93,6 +112,7 @@ export function createTopRail({ sim, getTheme, onToggleTheme, onToggleChronicle,
     ]),
     el('div', { className: 'rail-section' }, [
       el('div', { className: 'seg-group', role: 'group' }, [pauseBtn, ...speedBtns]),
+      audioBtn,
       langBtn,
       themeBtn,
       llmBtn,
@@ -101,10 +121,14 @@ export function createTopRail({ sim, getTheme, onToggleTheme, onToggleChronicle,
     ]),
   ]);
 
+  let lastAudioState = false;
+
   function update(uiState = {}) {
     eraLabel.textContent = t('rail.era');
     eraVal.textContent = t(`eras.${sim.era}.short`);
-    clockVal.textContent = t('common.yearShort', { year: sim.world.year, day: sim.world.day });
+    const seasonLabel = t(`seasons.${sim.world.season || 'spring'}`);
+    const temp = Math.round(sim.world.temperature ?? 16);
+    clockVal.textContent = `${t('common.yearShort', { year: sim.world.year, day: sim.world.day })} · ${seasonLabel} ${temp}°C`;
     popLabel.textContent = t('rail.pop');
     popVal.textContent = `${sim.getLivingCount()}/${sim.popCap}`;
     techLabel.textContent = t('rail.tech');
@@ -126,6 +150,15 @@ export function createTopRail({ sim, getTheme, onToggleTheme, onToggleChronicle,
       btn.setAttribute('aria-pressed', active ? 'true' : 'false');
       btn.setAttribute('aria-label', `${t('rail.speedAria')} ${allowed[idx]}x`);
     });
+
+    const audioOn = Boolean(getAudioEnabled?.());
+    if (audioOn !== lastAudioState) {
+      lastAudioState = audioOn;
+      audioIconHost.replaceChildren(svgIcon(audioOn ? 'audioOn' : 'audioOff'));
+    }
+    audioText.textContent = audioOn ? t('rail.audioOn') : t('rail.audioOff');
+    audioBtn.setAttribute('aria-pressed', audioOn ? 'true' : 'false');
+    audioBtn.setAttribute('aria-label', t('rail.audioAria'));
 
     langBtn.textContent = getLang() === 'fr' ? 'FR | EN' : 'EN | FR';
     langBtn.setAttribute('aria-label', t('rail.langAria'));

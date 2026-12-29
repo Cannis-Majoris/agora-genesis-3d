@@ -149,10 +149,36 @@ export function createInspector({ sim, scene, onSelectCitizen, onClose, onToast 
         el('div', { className: 'section-block' }, [
           el('div', { className: 'section-heading', text: t('inspector.sections.plan') }),
           el('div', { className: 'log-text', text: planText }),
+          createKvItem(t('lab.ambitionLabel'), t(`ambitions.${c.ambition || 'master_craft'}`)),
           el('div', { className: 'section-heading', text: t('inspector.belief') }),
           el('div', { className: 'log-text serif', text: beliefText }),
           el('div', { className: 'section-heading', text: t('inspector.sections.reflection') }),
           el('div', { className: 'log-text serif', text: reflText }),
+        ])
+      );
+
+      if (c.lastDecision && Array.isArray(c.lastDecision.scores) && c.lastDecision.scores.length > 0) {
+        bodyEl.appendChild(
+          el('div', { className: 'section-block' }, [
+            el('div', { className: 'section-heading', text: t('lab.decisionTitle') }),
+            ...c.lastDecision.scores.map((sc, idx) =>
+              el('div', { className: idx === 0 ? 'decision-row top' : 'decision-row' }, [
+                el('span', { text: t(`actions.${sc.action}`) }),
+                el('span', { className: 'mono tabular', text: String(sc.score) }),
+              ])
+            ),
+          ])
+        );
+      }
+
+      const mood = c.mood || { valence: 0.2, arousal: 0.4, stress: 0.1, awe: 0 };
+      bodyEl.appendChild(
+        el('div', { className: 'section-block' }, [
+          el('div', { className: 'section-heading', text: t('lab.healthMoodTitle') }),
+          createBarRow(t('moods.health'), c.health ?? 90, 100, (c.health ?? 90) < 40 ? 'warn' : 'ok'),
+          createBarRow(t('moods.valence'), (mood.valence + 1) * 50, 100, mood.valence >= 0 ? 'ok' : 'warn'),
+          createBarRow(t('moods.awe'), mood.awe * 100, 100, 'accent'),
+          createBarRow(t('moods.stress'), mood.stress * 100, 100, mood.stress > 0.6 ? 'warn' : 'accent'),
         ])
       );
 
@@ -189,6 +215,18 @@ export function createInspector({ sim, scene, onSelectCitizen, onClose, onToast 
             : [el('span', { className: 'muted', text: t('common.none') })]),
         ])
       );
+
+      if (Array.isArray(c.memes) && c.memes.length > 0) {
+        const memeObjs = c.memes.map((mid) => sim.culture?.memes?.find((m) => m.id === mid)).filter(Boolean);
+        bodyEl.appendChild(
+          el('div', { className: 'section-block' }, [
+            el('div', { className: 'section-heading', text: `${t('lab.memesCitizenTitle')} (${memeObjs.length})` }),
+            el('div', { className: 'row-actions' }, memeObjs.map((m) =>
+              el('span', { className: 'tag accent', text: m.rawName || t(`memes.${m.templateKey}.name`) })
+            )),
+          ])
+        );
+      }
 
       bodyEl.appendChild(
         el('div', { className: 'muted', style: 'font-size:9.5px;line-height:1.35;', text: t('inspector.honestNote') })
@@ -246,6 +284,20 @@ export function createInspector({ sim, scene, onSelectCitizen, onClose, onToast 
             className: 'log-text serif',
             text: ep.activeHypothesisRaw || (ep.activeHypothesisKey ? t(ep.activeHypothesisKey) : t('inspector.epistemic.noHypothesis')),
           }),
+        ])
+      );
+
+      const bayes = ep.bayesian || { prior: 0.03, logOdds: -3.48 };
+      bodyEl.appendChild(
+        el('div', { className: 'section-block' }, [
+          el('div', { className: 'section-heading', text: t('lab.bayesTitle') }),
+          el('div', { className: 'kv-grid' }, [
+            createKvItem(t('lab.bayesPrior'), `${Math.round(bayes.prior * 1000) / 10}%`),
+            createKvItem(t('lab.bayesLogOdds'), String(Math.round(bayes.logOdds * 100) / 100)),
+            createKvItem(t('lab.bayesPosterior'), `${ep.simulationSuspicion}%`),
+            createKvItem(t('lab.bayesExperiments'), String(c.experimentsJoined || 0)),
+            createKvItem(t('lab.bayesTreatises'), String(c.treatisesAuthored || 0)),
+          ]),
         ])
       );
 

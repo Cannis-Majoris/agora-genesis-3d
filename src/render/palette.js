@@ -94,4 +94,35 @@ export const WORLD_PALETTE = {
     empiricist: 0xd99130,
     simulationist: 0xc24f3b,
   },
+
+  seasonSpringFoliage: 0x5d6e43,
+  seasonSummerFoliage: 0x4b5f3d,
+  seasonAutumnFoliage: 0xa66634,
+  seasonWinterFoliage: 0x8f8776,
+  seasonWinterGround: 0xd6cfc0,
+
+  sunDisc: 0xfff3d4,
+  moonDisc: 0xe6decb,
+  starWarm: 0xe8dcc2,
+  cloudLight: 0xe5dccb,
+  cloudStorm: 0x6b655b,
+
+  birdBody: 0x4a4239,
+  birdWing: 0x6b6052,
+  deerBody: 0x8c6442,
+  deerAntler: 0xdfd6c3,
+
+  smokeWarm: 0x9e9588,
+  fireflyGlow: 0xe6ad45,
+  autumnLeaf: 0xb85d2e,
+  snowFlake: 0xede6d8,
+
+  linkAlly: 0xd99130,
+  linkKin: 0x7a9668,
+  linkRival: 0xc24f3b,
+  beamEpistemic: 0xe09835,
+  cargoWood: 0x7a5435,
+  cargoFood: 0x9e7d3c,
+  cargoStone: 0x9c9586,
+  cargoOre: 0xc68a3e,
 };
