@@ -1,3 +1,4 @@
+import { createDistrict, addFacade } from './district.js';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import {
@@ -46,6 +47,7 @@ export class AgoraScene {
     this.lastFrameMs = performance.now();
     this.simAccumulator = 0;
     this.footpathTimer = 0;
+    this.wetness = 0;
     this.stoneBridgeMesh = null;
     this.reducedMotion = typeof window !== 'undefined'
       && window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
@@ -68,6 +70,7 @@ export class AgoraScene {
     this.textures = createTextureBundle(maxAniso);
     this.mats = createMaterialLibrary(this.textures);
 
+    this.facadeFinish = new THREE.MeshStandardMaterial({ roughness: 0.52, metalness: 0.18 });
     this.initScene();
     this.initEnvironmentMap();
     this.buildTerrain();
@@ -334,6 +337,7 @@ export class AgoraScene {
       transparent: true,
       opacity: 0.92,
     });
+    this.textures.waterBump.repeat.set(14, 23);
     this.waterMesh = new THREE.Mesh(waterGeo, this.waterMat);
     this.waterMesh.position.y = WATER_LEVEL;
     this.waterMesh.receiveShadow = true;
@@ -475,10 +479,13 @@ export class AgoraScene {
     this.clouds = [];
     for (let i = 0; i < 8; i += 1) {
       const g = new THREE.Group();
-      const p1 = new THREE.Mesh(new THREE.BoxGeometry(5.5 + (i % 3) * 1.4, 0.9, 3.2), this.cloudMat);
-      const p2 = new THREE.Mesh(new THREE.BoxGeometry(3.4, 1.25, 2.5), this.cloudMat);
+      const p1 = new THREE.Mesh(new THREE.IcosahedronGeometry(1, 1), this.cloudMat);
+      p1.scale.set(3.2 + i % 3, 0.72, 1.95);
+      const p2 = new THREE.Mesh(p1.geometry, this.cloudMat);
+      p2.scale.set(1.9, 0.96, 1.52);
       p2.position.set(0.9, 0.55, 0.2);
-      const p3 = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.75, 2.2), this.cloudMat);
+      const p3 = new THREE.Mesh(p1.geometry, this.cloudMat);
+      p3.scale.set(1.6, 0.8, 1.3);
       p3.position.set(-1.5, 0.35, -0.3);
       g.add(p1, p2, p3);
       g.position.set((i - 4) * 12, 22 + (i % 3) * 2.6, ((i * 19) % 60) - 30);
@@ -840,6 +847,7 @@ export class AgoraScene {
     const doneGroup = new THREE.Group();
     doneGroup.name = 'stage_complete';
     buildCompleteBuilding(doneGroup, b, this.mats, this.rotatingParts);
+    addFacade(doneGroup, b.type, this.facadeFinish);
     group.add(doneGroup);
 
     group.position.set(b.x, b.y, b.z);
@@ -877,11 +885,29 @@ export class AgoraScene {
     const isRain = sim.world.weather === 'rain';
     const weatherDim = isStorm ? 0.56 : isRain ? 0.76 : 1.0;
 
-    this.sunLight.intensity = (0.4 + daylight * 1.38) * weatherDim;
+    if (this.district?.world !== sim.world) {
+      this.district?.dispose();
+      this.district = createDistrict(this.scene, sim.world);
+      this.wetness = isStorm || isRain ? 1 : 0;
+    }
+    const power = THREE.MathUtils.clamp((sim.society?.gridStability ?? 100) / 100, 0, 1);
+    const elapsed = sim.paused ? 0 : dt * Math.min(3, sim.speed) * motionMult;
+    const wet = isStorm || isRain;
+    this.wetness = THREE.MathUtils.damp(this.wetness, wet ? 1 : 0, wet ? 1.2 : 0.13, elapsed);
+    this.district.update(elapsed, daylight, power, this.wetness, this.matLeaf2.color);
+    this.scene.fog.density = 0.006 + this.wetness * 0.009 + dusk * 0.003;
+    this.waterMat.roughness = 0.39 + this.wetness * 0.17;
+    this.waterMat.bumpScale = 0.12 + this.wetness * 0.17;
+    this.waterMat.envMapIntensity = 0.48 + 0.22 * daylight;
+    this.mats.asphalt.roughness = 0.91 - this.wetness * 0.68;
+    this.terrainMat.roughness = 0.94 - this.wetness * 0.26;
+    this.hemiLight.color.setHex(0xaca694).lerp(this.tempColor2.setHex(0xfff9ef), daylight);
+    this.fillLight.intensity = 0.28 + 0.46 * daylight;
+    this.sunLight.intensity = (0.27 + daylight * 2.18) * weatherDim;
     this.tempColor.setHex(WORLD_PALETTE.sunDay).lerp(new THREE.Color(WORLD_PALETTE.sunDusk), dusk * 0.78);
     if (daylight < 0.15) this.tempColor.setHex(WORLD_PALETTE.sunNight);
     this.sunLight.color.copy(this.tempColor);
-    this.hemiLight.intensity = (0.48 + daylight * 0.54) * weatherDim;
+    this.hemiLight.intensity = (0.64 + daylight * 0.85) * weatherDim;
 
     this.starMat.opacity = Math.max(0, (0.38 - daylight) * 2.2) * (isStorm ? 0.25 : 1.0);
 
@@ -897,9 +923,7 @@ export class AgoraScene {
     if (this.horizonMat) {
       this.horizonMat.color.setHex(this.theme === 'paper' ? WORLD_PALETTE.horizonPaper : WORLD_PALETTE.horizonStone);
     }
-    if (this.mats?.windowWarm) {
-      this.mats.windowWarm.emissiveIntensity = 0.38 + (1 - daylight) * 0.95;
-    }
+
 
     // 3. Seasonal foliage & subtle winter frost tint
     const season = sim.world.season || 'spring';
@@ -919,11 +943,14 @@ export class AgoraScene {
     // 4. Clouds drifting with wind
     const cloudHex = isStorm || isRain ? WORLD_PALETTE.cloudStorm : WORLD_PALETTE.cloudLight;
     this.cloudMat.color.lerp(this.tempColor2.setHex(cloudHex), 0.05);
-    this.cloudMat.opacity = isStorm ? 0.78 : isRain ? 0.65 : 0.46;
+    this.cloudMat.opacity = isStorm ? 0.56 : isRain ? 0.42 : 0.29;
     const wx = sim.world.windX || 0.5;
     const wz = sim.world.windZ || 0.2;
     for (let i = 0; i < this.clouds.length; i += 1) {
       const cl = this.clouds[i];
+      // Keep foreground clouds out of the inspection view.
+      cl.visible = cl.position.y > this.camera.position.y + 3 ||
+        cl.position.distanceTo(this.camera.position) > this.camera.position.distanceTo(this.controls.target) + 6;
       if (!sim.paused) {
         cl.position.x += wx * dt * 1.15 * motionMult;
         cl.position.z += wz * dt * 1.15 * motionMult;
@@ -956,7 +983,9 @@ export class AgoraScene {
         let y = pos.getY(i) - fall;
         if (y < 0) y = 26;
         pos.setY(i, y);
-        pos.setY(i + 1, y - (isStorm ? 1.8 : 1.2));
+        const length = isStorm ? 1.8 : 1.2;
+        pos.setXYZ(i + 1, pos.getX(i) + wx * length * 0.42, y - length,
+          pos.getZ(i) + wz * length * 0.42);
       }
       pos.needsUpdate = true;
     }
@@ -1164,13 +1193,13 @@ export class AgoraScene {
     this.smokeMesh.instanceMatrix.needsUpdate = true;
 
     const lampStrength = Math.max(0, 1 - daylight * 1.1) * (isStorm ? 1.35 : 1.0);
-    this.mats.windowWarm.emissiveIntensity = 0.28 + lampStrength * 1.45;
+    this.mats.windowWarm.emissiveIntensity = (0.08 + lampStrength * 1.45) * power;
     for (let i = 0; i < MAX_WARM_LIGHTS; i += 1) {
       const pl = this.warmLights[i];
       const b = litCandidates[i];
       if (b) {
         pl.position.set(b.x, b.y + (b.type === 'campfire' ? 1.2 : 2.3), b.z);
-        pl.intensity = b.type === 'campfire' ? 4.2 + lampStrength * 6.5 : lampStrength * 8.0;
+        pl.intensity = b.type === 'campfire' ? 4.2 + lampStrength * 6.5 : lampStrength * 8.0 * power;
       } else {
         pl.intensity = 0;
       }
@@ -1406,7 +1435,13 @@ export class AgoraScene {
       this.reticle.visible = false;
     }
 
-    if (this.followCitizenId) {
+    if (this.followTransit) {
+      const delta = this.tempVec.copy(this.district.train.position);
+      delta.y += 0.4;
+      delta.sub(this.controls.target).multiplyScalar(1 - Math.exp(-dt * 6));
+      this.controls.target.add(delta);
+      this.camera.position.add(delta);
+    } else if (this.followCitizenId) {
       const targetC = sim.citizens.find((item) => item.id === this.followCitizenId && item.alive);
       if (targetC) {
         const desired = this.tempVec.set(targetC.x, targetC.y + 0.85, targetC.z);
@@ -1541,11 +1576,18 @@ export class AgoraScene {
     this.selectedEntity = entity;
   }
 
+  toggleTransit() {
+    this.followTransit = !this.followTransit;
+    this.followCitizenId = null;
+  }
+
   setFollowCitizen(citizenId) {
+    this.followTransit = false;
     this.followCitizenId = citizenId || null;
   }
 
   resetCamera() {
+    this.followTransit = false;
     this.followCitizenId = null;
     this.camera.position.set(25, 22, 27);
     this.controls.target.set(5, 0.85, 2.5);
@@ -1591,6 +1633,11 @@ export class AgoraScene {
         if (this.onSelectEntity) this.onSelectEntity(entity);
         return entity;
       }
+    }
+
+    if (this.raycaster.intersectObject(this.district.train, true).length) {
+      this.toggleTransit();
+      return null;
     }
 
     const monoTargets = Array.from(this.monolithMeshes.values());
@@ -1692,6 +1739,8 @@ export class AgoraScene {
     this.canvas.removeEventListener('pointerup', this.handlePointerUp);
     document.removeEventListener('visibilitychange', this.onVisibility);
     if (this.resizeObserver) this.resizeObserver.disconnect();
+    this.district?.dispose();
+    this.facadeFinish.dispose();
     this.controls.dispose();
     if (this.envRT) this.envRT.dispose();
     this.renderer.dispose();
