@@ -40,7 +40,7 @@ export const en = {
     promptAria: 'Inject a real-world topic or prompt into the city (T)',
   },
   hint: {
-    controls: 'Drag: orbit · Right/Shift: pan · Wheel: zoom · Click: inspect · Space: pause · 1-4: speed · T: topic · P: params · L: lens · R: reset cam',
+    controls: 'Drag: orbit · Right/Shift: pan · Wheel: zoom · Click: inspect · Space: pause · 1-4: speed · T: topic · P: params · L: lens · M: metro · R: reset cam',
   },
   common: {
     close: 'Close',
