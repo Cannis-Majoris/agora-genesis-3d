@@ -326,6 +326,8 @@ document.addEventListener('keydown', (e) => {
     scene.setLensMode(next);
     showToast('lab.lensToast', { lens: t(`lenses.${next}`) });
     refreshHud(false);
+  } else if (e.code === 'KeyM' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    scene.toggleTransit();
   } else if (e.key === 'r' || e.key === 'R') {
     scene.resetCamera();
     showToast('toasts.camReset');

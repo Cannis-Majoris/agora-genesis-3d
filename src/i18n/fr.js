@@ -40,7 +40,7 @@ export const fr = {
     promptAria: 'Soumettre un sujet ou un problème réel aux citoyens (T)',
   },
   hint: {
-    controls: 'Glisser: orbite · Droit/Shift: panoramique · Molette: zoom · Clic: inspecter · T: sujet réel · P: paramètres · L: optique · R: recentrer',
+    controls: 'Glisser: orbite · Droit/Shift: panoramique · Molette: zoom · Clic: inspecter · T: sujet réel · P: paramètres · L: optique · M: métro · R: recentrer',
   },
   common: {
     close: 'Fermer',
