@@ -16,7 +16,7 @@ export const fr = {
     "watch": "Observation · {mode}",
     "online": "Serveur en direct",
     "behind": "Rattrapage du serveur",
-    "replica": "Horloge commune · 30 s par cycle",
+    "replica": "Horloge commune · En direct",
     "disconnected": "Connexion interrompue",
     "failed": "Serveur indisponible ou complet. Ton monde local reste accessible.",
     "retry": "Réessayer",

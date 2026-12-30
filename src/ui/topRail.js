@@ -162,9 +162,6 @@ export function createTopRail({
     view.textContent=t(sim.clock.shared?'life.personal':'life.shared');
     life.textContent=t(sim.clock.shared?'life.watch':'life.state',{mode:t('life.'+sim.clock.mode)});
     if (sim.clock.shared) life.textContent+=' · '+sim.tick;
-    if (sim.clock.mode==='replica') {
-      life.textContent+='  /  '+Math.ceil((1-(sim.limitTick()%1))*30)+' s';
-    }
     location.textContent = SITES[sim.index].name;
     eraLabel.textContent = t('rail.era');
     eraVal.textContent = t(`eras.${sim.era}.short`);

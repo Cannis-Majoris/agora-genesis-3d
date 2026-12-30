@@ -3,7 +3,7 @@ import { createPlanet, exchange } from '../src/sim/planet.js';
 import { Simulation } from '../src/sim/simulation.js';
 import { evolveCitizen } from '../src/sim/inquiry.js';
 import { coverage, updateLab } from '../src/sim/adaptation.js';
-import { createVoices, spokenText } from '../src/render/voices.js';
+import { createVoices, spokenText, humanizeSpeech } from '../src/render/voices.js';
 import { getLang, setLang } from '../src/i18n/index.js';
 
 function localPlanet() {
@@ -103,19 +103,30 @@ const host = {
     getVoices: () => [
       {name:'Remote',voiceURI:'remote',lang:'fr-FR',localService:false},
       {name:'Local',voiceURI:'local',lang:'fr-FR',localService:true},
+      {name:'Microsoft Denise Online (Natural) - French',voiceURI:'denise-natural',lang:'fr-FR',localService:false},
+      {name:'espeak-fr',voiceURI:'espeak-fr',lang:'fr-FR',localService:true},
       {name:'Other',voiceURI:'en',lang:'en-US',localService:true},
+      {name:'Microsoft Aria Online (Natural) - English',voiceURI:'aria-natural',lang:'en-US',localService:false},
+      {name:'Fred',voiceURI:'fred',lang:'en-US',localService:true},
     ],
     speak(u) { spoken.push(u); u.onstart(); },
     cancel() { spoken.at(-1)?.onend(); },
   },
 };
 const radio = createVoices(() => {},host);
-assert.deepEqual(radio.voices().map(v => v.name),['Other']);
+assert.equal(radio.settings.local, false);
+assert.equal(radio.voices()[0].name, 'Microsoft Aria Online (Natural) - English');
+radio.settings.local = true;
+assert.deepEqual(radio.voices().map(v => v.name),['Other','Fred']);
 setLang('fr');
 const {reply} = p.directTalk(p.citizens[0].id,'Quel est votre plan pour le réseau électrique ?');
 assert.ok(reply.includes('solaire'));
 assert.equal(heard.at(-1),reply);
-assert.deepEqual(radio.voices().map(v => v.name),['Local']);
+assert.deepEqual(radio.voices().map(v => v.name),['Local','espeak-fr']);
+radio.settings.local = false;
+assert.equal(radio.voices()[0].name, 'Microsoft Denise Online (Natural) - French');
+assert.equal(humanizeSpeech('CO₂ · 21°C — test', 'en'), 'carbon dioxide, 21 degrees Celsius, test.');
+assert.equal(humanizeSpeech('CO₂ · 21°C — essai', 'fr'), 'dioxyde de carbone, 21 degrés Celsius, essai.');
 const first = { citizenId:'cit_1',kind:'social',rawText:'On vérifie ensemble ?' };
 const second = { citizenId:'cit_2',kind:'thought',rawText:'Et si ça marchait ?' };
 radio.enqueue(first);
@@ -124,8 +135,9 @@ radio.setEnabled(true);
 radio.enqueue(first);
 radio.enqueue(second);
 assert.equal(spoken.length,1);
+assert.equal(spoken[0].voice.name, 'Microsoft Denise Online (Natural) - French');
 spoken[0].onend();
-await new Promise(r => setTimeout(r,200));
+await new Promise(r => setTimeout(r,550));
 assert.equal(spoken.length,2);
 assert.ok(spoken[1].volume < spoken[0].volume);
 radio.stop();

@@ -16,7 +16,7 @@ export const en = {
     "watch": "Spectator · {mode}",
     "online": "Server live",
     "behind": "Server catching up",
-    "replica": "Common clock · 30 s per tick",
+    "replica": "Common clock · Live",
     "disconnected": "Connection lost",
     "failed": "Server unavailable or full. You can still use your local world.",
     "retry": "Retry",

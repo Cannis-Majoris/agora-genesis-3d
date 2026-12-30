@@ -134,6 +134,8 @@ def main():
                 assert "Goal contribution" in inspector_text, "Strategy field missing alongside goal in inspector"
 
             # Test individualized Listen button (Listen / Écouter) fails gracefully without TTS voices
+            page.click("#btn-speed-1")
+            page.wait_for_timeout(120)
             listen_before = page.get_attribute("#btn-listen-resident", "aria-pressed")
             page.click("#btn-listen-resident")
             page.wait_for_timeout(250)
@@ -141,6 +143,7 @@ def main():
             assert listen_before != listen_after, f"Listen button aria-pressed did not toggle: {listen_before} -> {listen_after}"
             page.click("#btn-listen-resident")
             page.wait_for_timeout(100)
+            page.click("#btn-speed-25")
 
             # Verify live speech panel settings drawer & voice toggle
             assert page.is_visible("#live-speech-panel"), "Live speech panel not visible on desktop"
@@ -377,6 +380,25 @@ def main():
             spage.keyboard.press("Space")
             spage.wait_for_timeout(150)
             assert not spage.evaluate("() => window.__AGORA_DEBUG__.getSnapshot().paused"), "Space paused Shared World"
+            # Verify Shared World citizens actively move and discussions/ticks advance in real time
+            spage.wait_for_timeout(1600)
+            ssnap_live = spage.evaluate("() => window.__AGORA_DEBUG__.getSnapshot()")
+            assert ssnap_live["tick"] > ssnap["tick"], (
+                f"Shared World tick frozen: {ssnap['tick']} -> {ssnap_live['tick']}"
+            )
+            shared_moved = any(
+                (abs(a["x"] - b["x"]) > 0.05 or abs(a["z"] - b["z"]) > 0.05)
+                for a, b in zip(ssnap["citizensSample"], ssnap_live["citizensSample"])
+            )
+            assert shared_moved, "No citizen moved in Shared World during 1.6s live window"
+            # Verify Voice toggle works cleanly in Shared World
+            sv_before = spage.get_attribute("#btn-voice-toggle", "aria-pressed")
+            spage.click("#btn-voice-toggle")
+            spage.wait_for_timeout(150)
+            sv_after = spage.get_attribute("#btn-voice-toggle", "aria-pressed")
+            assert sv_before != sv_after, "Shared World voice toggle did not change state"
+            spage.click("#btn-voice-toggle")
+            spage.wait_for_timeout(80)
             s_lang_box = spage.locator("#btn-lang-toggle").bounding_box()
             assert s_lang_box and s_lang_box["x"] >= 0 and s_lang_box["x"] + s_lang_box["width"] <= 1366, (
                 f"Shared World #btn-lang-toggle not fully visible: {s_lang_box}"
@@ -398,8 +420,8 @@ def main():
             spage.wait_for_timeout(300)
             ssnap2 = spage.evaluate("() => window.__AGORA_DEBUG__.getSnapshot()")
             assert ssnap2["clock"]["shared"] is True
-            assert ssnap2["tick"] >= ssnap["tick"], (
-                f"Shared World tick rolled back on reload: {ssnap['tick']} -> {ssnap2['tick']}"
+            assert ssnap2["tick"] >= ssnap_live["tick"] - 4, (
+                f"Shared World tick rolled back on reload: {ssnap_live['tick']} -> {ssnap2['tick']}"
             )
             sctx.close()
 

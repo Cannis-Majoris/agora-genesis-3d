@@ -1,6 +1,6 @@
 import { createPlanet, storePlanet } from '../sim/planet.js';
 import { localClock } from './local.js';
-import { AWAY_MS, MAX_REPLICA_CATCHUP } from './clock.js';
+import { SHARED_TICK_MS, MAX_REPLICA_INITIAL, MAX_REPLICA_CATCHUP } from './clock.js';
 import { t } from '../i18n/index.js';
 import { el } from '../ui/dom.js';
 
@@ -27,6 +27,7 @@ function mirror(sim, shared, send) {
 const epoch = Date.UTC(2026,11,30,6);
 const publicSeed = 738394821;
 const cacheKey = 'observatory-v1';
+const cacheMetaKey = 'observatory-meta-v1';
 async function observatory() {
   const sim = createPlanet(publicSeed);
   sim.clock = {mode:'replica',shared:true};
@@ -37,29 +38,54 @@ async function observatory() {
     const date=Date.parse(response.headers.get('Date'));
     if (response.ok && Number.isFinite(date)) offset=date-Date.now();
   } catch { /* Offline replicas use the device clock. */ }
-  const rawLimit = () => 96 + Math.max(0,Date.now()+offset-epoch)/AWAY_MS;
+  const rawLimit = () => 96 + Math.max(0,Date.now()+offset-epoch)/SHARED_TICK_MS;
+  let lag = 0;
+  let hasCache = false;
   try {
-    const raw = await storePlanet(cacheKey);
+    const [raw, metaRaw] = await Promise.all([
+      storePlanet(cacheKey),
+      storePlanet(cacheMetaKey).catch(() => null),
+    ]);
+    let savedLag = 0;
+    if (metaRaw) {
+      try {
+        const meta = JSON.parse(metaRaw);
+        if (meta && meta.seed === publicSeed && Number.isFinite(meta.lag) && meta.lag >= 0) savedLag = meta.lag;
+      } catch { /* ignore invalid metadata */ }
+    }
     if (raw) {
       sim.deserialize(raw);
       // Tolerate small HTTP Date / device clock jitter without wiping progress.
-      if (sim.cities[0].seed!==publicSeed || sim.tick>Math.floor(rawLimit())+12 || sim.paused) sim.reset();
+      if (sim.cities[0].seed!==publicSeed || sim.paused || sim.tick>Math.floor(rawLimit()-savedLag)+24) {
+        sim.reset();
+      } else {
+        lag = savedLag;
+        hasCache = true;
+      }
     }
   } catch { sim.reset(); }
-  const behind = Math.max(0, Math.floor(rawLimit()) - sim.tick);
-  const lag = behind > MAX_REPLICA_CATCHUP ? behind - MAX_REPLICA_CATCHUP : 0;
+  const behind = Math.max(0, Math.floor(rawLimit() - lag) - sim.tick);
+  if (!hasCache && behind > MAX_REPLICA_INITIAL) {
+    lag = Math.floor(rawLimit()) - MAX_REPLICA_INITIAL;
+  } else if (hasCache && behind > MAX_REPLICA_CATCHUP) {
+    lag += behind - MAX_REPLICA_CATCHUP;
+  }
   sim.limitTick = () => rawLimit() - lag;
   const target=()=>Math.floor(sim.limitTick());
   let last=sim.tick;
+  let lastMetaLag=-1;
   let cacheChain=Promise.resolve();
   const cache=()=>{
-    if (last===sim.tick) return cacheChain;
+    if (last===sim.tick && lastMetaLag===lag) return cacheChain;
     const snapTick=sim.tick;
+    const snapLag=lag;
     cacheChain=cacheChain.then(async()=>{
-      if (last===snapTick) return;
+      if (last===snapTick && lastMetaLag===snapLag) return;
       try {
         await storePlanet(cacheKey,sim.serialize());
+        await storePlanet(cacheMetaKey,JSON.stringify({lag:snapLag,seed:publicSeed}));
         last=snapTick;
+        lastMetaLag=snapLag;
       } catch { /* Keep running even if cache quota is full. */ }
     });
     return cacheChain;
@@ -73,7 +99,7 @@ async function observatory() {
     sim.replaying=true;
     if (gap <= 4) {
       try {
-        while (sim.tick<target()) sim.step();
+        while (sim.tick<initialTarget) sim.step();
       } finally {
         sim.replaying=false;
       }
@@ -88,13 +114,11 @@ async function observatory() {
       document.body.append(dialog);
       dialog.showModal();
       try {
-        while (sim.tick<target()) {
+        while (sim.tick<initialTarget) {
           const until=performance.now()+24;
-          do { sim.step(); } while (sim.tick<target() && performance.now()<until);
-          const curTarget = target();
-          progress.max = Math.max(1, curTarget - startTick);
+          do { sim.step(); } while (sim.tick<initialTarget && performance.now()<until);
           progress.value = Math.min(progress.max, sim.tick - startTick);
-          label.textContent=t('life.progress')+' · '+sim.tick+' / '+curTarget;
+          label.textContent=t('life.progress')+' · '+sim.tick+' / '+initialTarget;
           if (sim.tick-last>1000) cache();
           await new Promise(resolve=>setTimeout(resolve,0));
         }

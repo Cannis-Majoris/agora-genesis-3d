@@ -63,7 +63,7 @@ export function createSpeechFeed({ sim, onSelectCitizen }) {
   const cast = control('voice','voice');
   control('rate','rate',{type:'range', min:'0.7', max:'1.4', step:'0.05', value:'1'});
   control('volume','volume',{type:'range', min:'0', max:'1', step:'0.05', value:'0.9'});
-  control('local','local',{type:'checkbox', checked:true});
+  control('local','local',{type:'checkbox', checked:false});
   const note = el('small',{className:'muted'});
   const test = button('btn-test-voice', () => radio.enqueue({ key:'atlas.sample', citizenId:settings.focus }, true));
   controls.append(note, test);

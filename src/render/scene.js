@@ -65,6 +65,7 @@ export class AgoraScene {
     this.tempVec = new THREE.Vector3();
     this.tempColor = new THREE.Color();
     this.tempColor2 = new THREE.Color();
+    this.renderTime = 0;
 
     this.initRenderer();
     const maxAniso = Math.min(8, this.renderer.capabilities.getMaxAnisotropy() || 4);
@@ -910,6 +911,7 @@ export class AgoraScene {
   syncWorldVisuals(dt) {
     const sim = this.sim;
     const motionMult = this.reducedMotion ? 0.15 : 1.0;
+    if (!sim.paused) this.renderTime += dt;
 
     // 1. River flow animation
     if (!sim.paused && this.textures.waterBump) {
@@ -1329,7 +1331,7 @@ export class AgoraScene {
       for (let i = 0; i < wl.deer.length && dIdx < MAX_DEER; i += 1) {
         const dr = wl.deer[i];
         const isMoving = Math.hypot(dr.vx, dr.vz) > 0.2;
-        const bob = isMoving ? Math.abs(Math.sin(sim.simTime * 7 + i)) * 0.06 : 0;
+        const bob = isMoving ? Math.abs(Math.sin(this.renderTime * 7 + i)) * 0.06 : 0;
         this.tempObj.position.set(dr.x, dr.y + bob, dr.z);
         this.tempObj.rotation.set(0, dr.heading, 0);
         this.tempObj.scale.setScalar(1);
@@ -1389,8 +1391,8 @@ export class AgoraScene {
         'protest_plaza', 'draft_bill', 'statistical_audit', 'work_research',
         'raise_inquiry', 'solve_inquiry', 'self_learn',
       ].includes(c.currentAction);
-      const swingL = isMoving ? Math.sin(c.walkPhase) * 0.58 : isGesturing ? -0.95 + Math.sin(sim.simTime * 5 + cIdx) * 0.28 : 0.08;
-      const swingR = isMoving ? -Math.sin(c.walkPhase) * 0.58 : isGesturing ? -1.1 - Math.sin(sim.simTime * 5 + cIdx) * 0.28 : 0.08;
+      const swingL = isMoving ? Math.sin(c.walkPhase) * 0.58 : isGesturing ? -0.95 + Math.sin(this.renderTime * 5 + cIdx) * 0.28 : 0.08;
+      const swingR = isMoving ? -Math.sin(c.walkPhase) * 0.58 : isGesturing ? -1.1 - Math.sin(this.renderTime * 5 + cIdx) * 0.28 : 0.08;
       for (let k=0;k<2;k++) {
         const side = k === 0 ? 1 : -1;
         const stride = isMoving ? -Math.sin(c.walkPhase)*0.46*side : 0;

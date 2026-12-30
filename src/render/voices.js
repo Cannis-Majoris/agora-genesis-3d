@@ -10,11 +10,39 @@ const lines = {
   'sim.discovery': 'atlas.discover',
 };
 
+const NEURAL_RE = /natural|neural|wavenet|studio|chirp|journey|online.*natural|multilingual|premium|enhanced|siri|^google\b/i;
+const NATURAL_NAME_RE = /\b(aria|jenny|guy|davis|andrew|emma|brian|ava|allison|samantha|daniel|karen|moira|denise|henri|vivienne|remy|eloise|thomas|amelie|audrey|aurelie|celine|lea|mathieu|nicolas)\b/i;
+const ROBOTIC_RE = /espeak|compact|festival|mbrola|eloquence|albert|bad news|bahh|bells|boing|bubbles|cellos|fred|good news|jester|junior|kathy|organ|ralph|superstar|trinoids|whisper|wobble|zarvox|microsoft (david|zira|mark|hortense|paul|julie) desktop/i;
+
 export function spokenText(item) {
   const alt = { 'sim.convTeach':'atlas.teachAlt', 'atlas.learned':'atlas.learnAlt', 'sim.inquiryRaised':'atlas.raiseAlt' };
   const key = (item.id % 2 && alt[item.key]) || lines[item.key] || item.key;
   const text = translateRichEntry({ ...item, key });
   return getLang() === 'fr' && !item.rawText ? text.replace(/(\d)\.(\d) %/g, '$1,$2 %') : text;
+}
+
+export function humanizeSpeech(raw, lang = getLang()) {
+  const isFr = lang === 'fr';
+  let text = String(raw || '')
+    .replace(/[«»"“”*_[\]]/g, '')
+    .replace(/\s*[·|—–/]\s*/g, ', ')
+    .replace(/\bCO(?:₂|2\b)/gi, isFr ? 'dioxyde de carbone' : 'carbon dioxide')
+    .replace(/°\s*C\b/g, isFr ? ' degrés Celsius' : ' degrees Celsius')
+    .replace(/±\s*/g, isFr ? 'plus ou moins ' : 'plus or minus ')
+    .replace(/\bY(\d{4})\s+D(\d+)\b/g, isFr ? 'an $1, jour $2' : 'Year $1, day $2')
+    .replace(/\s+,/g, ',')
+    .replace(/,\s*,+/g, ', ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (text.length > 360) {
+    const cut = text.slice(0, 360);
+    const boundary = Math.max(cut.lastIndexOf('. '), cut.lastIndexOf('! '), cut.lastIndexOf('? '), cut.lastIndexOf(', '), cut.lastIndexOf(' '));
+    text = (boundary > 120 ? cut.slice(0, boundary) : cut).trim();
+  }
+  if (text && !/[.!?…]$/.test(text)) {
+    text += '.';
+  }
+  return text;
 }
 
 function identity(id) {
@@ -25,18 +53,44 @@ function identity(id) {
 
 export function createVoices(report, host = window) {
   const synth = host.speechSynthesis;
-  const settings = { local: true, rate: 1, volume: 0.9, voice: '', channel: 'both', focus: '' };
+  const settings = { local: false, rate: 1, volume: 0.9, voice: '', channel: 'both', focus: '' };
   let enabled = false, current = null, timer = null, last = '', direct = false;
   const pending = [];
+
+  const rank = v => {
+    const name = String(v?.name || '');
+    const lang = getLang();
+    let score = 0;
+    if (/natural|neural|wavenet|studio|chirp|journey/i.test(name)) score += 12;
+    if (/online.*natural|multilingual/i.test(name)) score += 10;
+    if (/premium|enhanced|siri/i.test(name)) score += 8;
+    if (/^google\b/i.test(name)) score += 7;
+    if (NATURAL_NAME_RE.test(name)) score += 5;
+    if (v?.lang === (lang === 'fr' ? 'fr-FR' : 'en-US') || (lang === 'en' && v?.lang === 'en-GB')) score += 2;
+    if (v?.default) score += 1;
+    if (ROBOTIC_RE.test(name)) score -= 15;
+    return score;
+  };
+
   const voices = () => {
     try {
+      const lang = getLang();
       return (synth?.getVoices?.() || [])
-        .filter(v => v.lang?.slice(0,2).toLowerCase() === getLang() && (!settings.local || v.localService))
+        .filter(v => v.lang?.slice(0,2).toLowerCase() === lang && (!settings.local || v.localService))
         .sort((a,b) => rank(b) - rank(a) || a.name.localeCompare(b.name));
     } catch { return []; }
   };
-  const rank = v => (/natural|neural|premium|enhanced|multilingual/i.test(v.name) ? 4 : 0)
-    + (v.default ? 1 : 0) + (v.lang === (getLang() === 'fr' ? 'fr-FR' : 'en-US') ? 2 : 0);
+
+  function pickVoice(pool, n) {
+    if (settings.voice) {
+      const chosen = pool.find(v => v.voiceURI === settings.voice);
+      if (chosen) return chosen;
+    }
+    const topScore = rank(pool[0]);
+    const tier = pool.filter(v => rank(v) >= topScore - 3);
+    const cast = tier.length ? tier : pool;
+    return cast[n % Math.min(cast.length, 6)];
+  }
 
   function stop() {
     pending.length = 0;
@@ -72,11 +126,17 @@ export function createVoices(report, host = window) {
     const n = identity(item.citizenId);
     const thought = item.kind === 'thought';
     const u = new host.SpeechSynthesisUtterance(text);
-    u.voice = pool.find(v => v.voiceURI === settings.voice) || pool[n % Math.min(pool.length, 5)];
+    u.voice = pickVoice(pool, n);
     u.lang = u.voice.lang;
-    u.rate = settings.rate * (thought ? 0.91 : 0.99) * (0.97 + (n % 7) / 100);
+    const isNeural = NEURAL_RE.test(String(u.voice.name || ''));
+    if (isNeural) {
+      u.rate = settings.rate * (thought ? 0.93 : 1.0) * (0.97 + (n % 7) * 0.01);
+      u.pitch = 0.97 + (n % 7) * 0.01;
+    } else {
+      u.rate = settings.rate * (thought ? 0.91 : 0.98) * (0.96 + (n % 7) * 0.01);
+      u.pitch = 0.93 + (n % 14) * 0.01;
+    }
     u.volume = settings.volume * (thought ? 0.85 : 1);
-    u.pitch = 0.96 + (n % 9) / 100;
     current = u;
     direct = Boolean(item.direct);
     last = text;
@@ -85,7 +145,7 @@ export function createVoices(report, host = window) {
       clearTimeout(timer);
       current = null;
       report(null, error ? 'error' : null);
-      timer = setTimeout(next, thought ? 320 : 155);
+      timer = setTimeout(next, thought ? 480 : 320);
     };
     u.onstart = () => { if (current === u) report(item); };
     u.onend = () => finish(false);
@@ -103,7 +163,7 @@ export function createVoices(report, host = window) {
   }
   function enqueue(item, replay = false) {
     if (!replay && (!enabled || !matches(item) || host.document?.hidden)) return;
-    const text = spokenText(item).replace(/\s+/g,' ').trim().slice(0, 420);
+    const text = humanizeSpeech(spokenText(item));
     if (!text) return;
     if (replay || (item.direct && (!current || !direct))) stop();
     else if (item.direct) pending.length = 0;
