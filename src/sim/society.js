@@ -91,7 +91,7 @@ export function computeGini(citizens) {
   }
   if (sumAll <= 0) return 0;
   const g = (2 * weighted) / (n * sumAll) - (n + 1) / n;
-  return Math.max(0.05, Math.min(0.95, Math.round(g * 1000) / 1000));
+  return Math.max(0, Math.min(1, Math.round(g * 1000) / 1000));
 }
 
 export function deriveIdeology(c) {

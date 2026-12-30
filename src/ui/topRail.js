@@ -13,6 +13,7 @@ export function createTopRail({
   onToggleChronicle,
   onToggleInspector,
   onOpenParams,
+  onOpenResearch,
   onOpenPrompt,
   onOpenLlm,
   onOpenSave,
@@ -50,6 +51,11 @@ export function createTopRail({
     className: 'btn btn-sm btn-ok',
     onClick: onOpenPrompt,
   }, [promptText]);
+
+  const researchBtn = el('button', {
+    id:'btn-research', type:'button', className:'btn btn-sm btn-accent',
+    'aria-haspopup':'dialog', onClick:onOpenResearch,
+  });
 
   const paramsText = el('span');
   const paramsBtn = el('button', {
@@ -133,6 +139,7 @@ export function createTopRail({
       el('div', { className: 'metric-chip' }, [weatherVal]),
     ]),
     el('div', { className: 'rail-section' }, [
+      researchBtn,
       chronicleBtn,
       promptBtn,
       paramsBtn,
@@ -166,6 +173,7 @@ export function createTopRail({
     inspectorBtn.setAttribute('aria-pressed', uiState.rightOpen ? 'true' : 'false');
     promptText.textContent = t('rail.promptBtn');
     promptBtn.setAttribute('aria-label', t('rail.promptAria'));
+    researchBtn.textContent = t('research.lab');
     paramsText.textContent = t('rail.paramsBtn');
     paramsBtn.setAttribute('aria-label', t('rail.paramsAria'));
 

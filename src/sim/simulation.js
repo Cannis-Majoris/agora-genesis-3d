@@ -82,6 +82,8 @@ export class Simulation {
   reset(seed = 20261228) {
     this.seed = seed;
     this.rng = createRng(seed);
+    // Decorative wildlife must never alter which draws are used by citizens.
+    this.wildlifeRng = createRng(seed ^ 0x57494c44);
     this.tick = 0;
     this.simTime = 0;
     this.paused = false;
@@ -280,11 +282,8 @@ export class Simulation {
   // Hidden Architect Parameters Console API
   setWorldParam(key, value) {
     const changed = applyWorldParamChange(this, key, value);
-    if (changed) {
-      stepSociety(this, 0);
-      computeClimate(this.world, this.tick, this.society?.warmingAnomaly ?? 1.32);
-      this.emitChange('params');
-    }
+    // Editing a control must never pay a second wage or advance weather at a fixed tick.
+    if (changed) this.emitChange('params');
     return changed;
   }
 
@@ -294,9 +293,6 @@ export class Simulation {
     for (const [k, v] of Object.entries(preset.params)) {
       applyWorldParamChange(this, k, v);
     }
-    stepSociety(this, 0);
-    computeClimate(this.world, this.tick, this.society?.warmingAnomaly ?? 1.32);
-    recordTelemetrySample(this);
     this.emitChange('params');
     return true;
   }
@@ -872,6 +868,7 @@ export class Simulation {
       version: 4,
       seed: this.seed,
       rngState: this.rng.getState(),
+      wildlifeRngState: this.wildlifeRng.getState(),
       tick: this.tick,
       simTime: this.simTime,
       paused: this.paused,
@@ -916,7 +913,9 @@ export class Simulation {
     }
     this.seed = data.seed || 20261228;
     this.rng = createRng(this.seed);
-    if (data.rngState) this.rng.setState(data.rngState);
+    if (data.rngState != null) this.rng.setState(data.rngState);
+    this.wildlifeRng = createRng(this.seed ^ 0x57494c44);
+    if (data.wildlifeRngState != null) this.wildlifeRng.setState(data.wildlifeRngState);
     this.tick = Number(data.tick) || 0;
     this.simTime = Number(data.simTime) || 0;
     this.paused = Boolean(data.paused);
