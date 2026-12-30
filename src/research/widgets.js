@@ -125,5 +125,7 @@ export function chart(title,labels,points,digits=1) {
   index.addEventListener('input',draw);
   const observer = new ResizeObserver(draw);
   observer.observe(canvas);
-  return { shell,dispose:() => observer.disconnect() };
+  const themeObserver = new MutationObserver(draw);
+  themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+  return { shell, dispose: () => { observer.disconnect(); themeObserver.disconnect(); } };
 }
