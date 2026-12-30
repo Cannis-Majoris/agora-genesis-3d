@@ -140,6 +140,10 @@ npm run preview
 
 # Self-hosted 24/7 server (after npm run build)
 npm start
+
+# Or via Docker (Node 24 + persistent SQLite volume)
+docker build -t agora-genesis .
+docker run -d --restart unless-stopped -p 127.0.0.1:8080:8080 -v agora-data:/data agora-genesis
 ```
 
 ### Verification Suite

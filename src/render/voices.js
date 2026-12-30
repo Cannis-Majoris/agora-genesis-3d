@@ -34,10 +34,10 @@ export function humanizeSpeech(raw, lang = getLang()) {
     .replace(/,\s*,+/g, ', ')
     .replace(/\s+/g, ' ')
     .trim();
-  if (text.length > 360) {
-    const cut = text.slice(0, 360);
+  if (text.length > 260) {
+    const cut = text.slice(0, 260);
     const boundary = Math.max(cut.lastIndexOf('. '), cut.lastIndexOf('! '), cut.lastIndexOf('? '), cut.lastIndexOf(', '), cut.lastIndexOf(' '));
-    text = (boundary > 120 ? cut.slice(0, boundary) : cut).trim();
+    text = (boundary > 100 ? cut.slice(0, boundary) : cut).trim();
   }
   if (text && !/[.!?…]$/.test(text)) {
     text += '.';
@@ -59,6 +59,7 @@ export function createVoices(report, host = window) {
 
   const rank = v => {
     const name = String(v?.name || '');
+    const locale = String(v?.lang || '').replace('_', '-');
     const lang = getLang();
     let score = 0;
     if (/natural|neural|wavenet|studio|chirp|journey/i.test(name)) score += 12;
@@ -66,7 +67,7 @@ export function createVoices(report, host = window) {
     if (/premium|enhanced|siri/i.test(name)) score += 8;
     if (/^google\b/i.test(name)) score += 7;
     if (NATURAL_NAME_RE.test(name)) score += 5;
-    if (v?.lang === (lang === 'fr' ? 'fr-FR' : 'en-US') || (lang === 'en' && v?.lang === 'en-GB')) score += 2;
+    if (locale === (lang === 'fr' ? 'fr-FR' : 'en-US') || (lang === 'en' && locale === 'en-GB')) score += 2;
     if (v?.default) score += 1;
     if (ROBOTIC_RE.test(name)) score -= 15;
     return score;

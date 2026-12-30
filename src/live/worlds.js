@@ -130,7 +130,7 @@ async function observatory() {
     // Commit immediately so reloading Shared World resumes where it left off.
     await cache();
   }
-  setInterval(cache,10000);
+  setInterval(cache,4000);
   return mirror(sim,true);
 }
 

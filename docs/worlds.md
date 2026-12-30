@@ -33,6 +33,13 @@ npm run build
 npm start
 ```
 
+Or run the included Node 24 container with persistent storage:
+
+```sh
+docker build -t agora-genesis .
+docker run -d --restart unless-stopped -p 127.0.0.1:8080:8080 -v agora-data:/data agora-genesis
+```
+
 Open:
 - Personal World: `http://127.0.0.1:8080/`
 - Shared World (read-only spectator): `http://127.0.0.1:8080/?world=shared`
