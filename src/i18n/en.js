@@ -1,4 +1,6 @@
+import { researchLabels } from './research.js';
 export const en = {
+  research: researchLabels(1),
   atlas: {
     "listen": "Listen to {name}",
     "stop": "Stop listening",

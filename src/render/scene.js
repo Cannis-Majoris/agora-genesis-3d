@@ -1792,7 +1792,7 @@ export class AgoraScene {
   startLoop() {
     const frame = (nowMs) => {
       this.rafId = requestAnimationFrame(frame);
-      if (this.hidden) return;
+      if (this.hidden || this.studying) { this.lastFrameMs = nowMs; return; }
 
       const dt = Math.min(0.1, Math.max(0, (nowMs - this.lastFrameMs) / 1000));
       this.lastFrameMs = nowMs;

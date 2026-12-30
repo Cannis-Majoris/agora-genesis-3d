@@ -14,7 +14,7 @@ export const SITES = [
   { name: 'Aster', lat: -44, lon: -154, preset: 'algorithmic_dystopia' },
 ];
 
-function found(seed, index) {
+export function foundCity(seed, index) {
   const site = SITES[index];
   const city = new Simulation(seed + index * 15485863, 48);
   city.popCap = 96;
@@ -85,7 +85,7 @@ export function createPlanet(seed = 20261228) {
     llm: bridge,
     onChange(fn) { listeners.add(fn); return () => listeners.delete(fn); },
     reset(nextSeed = seed) {
-      install(SITES.map((_, i) => found(nextSeed, i)), 0, [], 'reset');
+      install(SITES.map((_, i) => foundCity(nextSeed, i)), 0, [], 'reset');
     },
     visit(i) {
       if (!Number.isInteger(i) || !cities[i] || i === index) return;
@@ -111,7 +111,7 @@ export function createPlanet(seed = 20261228) {
           !Array.isArray(data.events) || !data.events.every(e => [e?.from, e?.to].every(n => Number.isInteger(n) && SITES[n])))) throw Error('Invalid planet');
       const saved = legacy ? [data] : data.cities;
       const next = SITES.map((site, i) => {
-        const city = found(saved[0].seed || seed, i);
+        const city = foundCity(saved[0].seed || seed, i);
         if (saved[i]) city.deserialize(JSON.stringify(saved[i]));
         else {
           city.tick = saved[0].tick || 0;

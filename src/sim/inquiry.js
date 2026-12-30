@@ -697,12 +697,13 @@ export function proposeInquiry(sim, citizen, preferredDomain = null) {
     if (isInquiryResolved(q)) solvedCounts[q.catalogId] = (solvedCounts[q.catalogId] || 0) + 1;
   }
 
-  candidates.sort((a, b) => {
-    const scoreA = a.urgency(sim) - (solvedCounts[a.id] || 0) * 18 + (sim.rng?.range(0, 14) || 0);
-    const scoreB = b.urgency(sim) - (solvedCounts[b.id] || 0) * 18 + (sim.rng?.range(0, 14) || 0);
-    return scoreB - scoreA;
-  });
-  const chosen = candidates[0];
+  // Draw exactly once per candidate. Randomness inside a sort comparator
+  // changes both the ordering and the RNG state across JavaScript engines.
+  const ranked = candidates.map(item => ({
+    item,
+    score: item.urgency(sim) - (solvedCounts[item.id] || 0) * 18 + (sim.rng?.range(0, 14) || 0),
+  }));
+  const chosen = ranked.reduce((best, entry) => entry.score > best.score ? entry : best).item;
 
   const inquiry = {
     id: `inq_${sim.nextInquiryId++}`,
