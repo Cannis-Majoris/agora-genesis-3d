@@ -118,11 +118,13 @@ export function computeBiomassRatio(world) {
 }
 
 export function computeClimate(world, tick = 0, warmingAnomaly = 1.32) {
-  const season = getSeason(world.day);
+  const latitude = world.latitude ?? 38;
+  const season = getSeason(latitude < 0 ? ((world.day + 5) % 12) + 1 : world.day);
   world.season = season;
   world.solarDeclination = SEASON_DECLINATION[season] ?? 0;
 
-  const baseTemp = SEASON_TEMP_BASE[season] ?? 14;
+  const seasonal = (SEASON_TEMP_BASE[season] ?? 14) - 14;
+  const baseTemp = 14 + (38 - Math.abs(latitude)) * 0.39 + seasonal * Math.min(1.3, Math.abs(latitude) / 38);
   const diurnal = Math.sin((world.dayProgress || 0) * Math.PI * 2 - 0.6) * 5.5;
   const weatherOffset = world.weather === 'storm' ? -5.5 : world.weather === 'rain' ? -3.0 : 1.5;
   const pulseOffset = world.ecologyPulse?.kind === 'drought' && world.ecologyPulse.remaining > 0

@@ -2,7 +2,7 @@ import { el, clear, createBarRow, createKvItem } from './dom.js';
 import { t, translateRichEntry } from '../i18n/index.js';
 import { getBuildingProgress } from '../sim/buildings.js';
 
-export function createInspector({ sim, scene, onSelectCitizen, onClose, onToast }) {
+export function createInspector({ sim, scene, onSelectCitizen, onClose, onToast, onListen, listeningTo }) {
   let activeTab = 'mind'; // 'mind' | 'memory' | 'relations' | 'epistemic' | 'talk'
   let selectedEntity = null;
   let draftMessage = '';
@@ -133,6 +133,14 @@ export function createInspector({ sim, scene, onSelectCitizen, onClose, onToast 
           ]),
           followBtn,
         ]),
+        el('div', { className:'row-actions' }, [
+          el('button', {
+            id:'btn-listen-resident', type:'button', className:'btn btn-sm',
+            text: listeningTo(c.id) ? t('atlas.stop') : t('atlas.listen',{name:c.givenName}),
+            'aria-pressed':String(listeningTo(c.id)),
+            onClick: () => { onListen(c.id); render(true); },
+          }),
+        ]),
         el('div', { className: 'kv-grid' }, [
           createKvItem(t('lab.iq'), String(Math.round(c.iq ?? c.baseIq ?? 135))),
           createKvItem(t('lab.evolutionLabel'), `${c.evolutionLevel || 1} · ${t(`evolution.${c.evolutionLevel || 1}`)}`),
@@ -171,8 +179,9 @@ export function createInspector({ sim, scene, onSelectCitizen, onClose, onToast 
         bodyEl.appendChild(
           el('div', { className: 'section-block' }, [
             el('div', { className: 'section-heading', text: t('lab.decisionTitle') }),
-            ...c.lastDecision.scores.map((sc, idx) =>
-              el('div', { className: idx === 0 ? 'decision-row top' : 'decision-row' }, [
+            createKvItem(t('atlas.bonus'), (c.lastDecision.learnedBonus || 0).toFixed(2)),
+            ...c.lastDecision.scores.map((sc) =>
+              el('div', { className: sc.action === c.lastDecision.chosen ? 'decision-row top' : 'decision-row' }, [
                 el('span', { text: t(`actions.${sc.action}`) }),
                 el('span', { className: 'mono tabular', text: String(sc.score) }),
               ])

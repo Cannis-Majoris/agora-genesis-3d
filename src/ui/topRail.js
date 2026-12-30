@@ -1,9 +1,11 @@
 import { el, svgMark, svgIcon } from './dom.js';
 import { t, getLang, setLang } from '../i18n/index.js';
+import { SITES } from '../sim/planet.js';
 import { TECH_TREE } from '../sim/techTree.js';
 
 export function createTopRail({
   sim,
+  atlasTab,
   getTheme,
   getAudioEnabled,
   onToggleTheme,
@@ -65,7 +67,7 @@ export function createTopRail({
     onClick: () => sim.setPaused(!sim.paused),
   }, [pauseText]);
 
-  const speedBtns = [1, 2, 5, 10].map((spd) =>
+  const speedBtns = [1, 2, 5, 10, 25].map((spd) =>
     el('button', {
       id: `btn-speed-${spd}`,
       type: 'button',
@@ -115,13 +117,15 @@ export function createTopRail({
     onClick: onOpenSave,
   }, [svgIcon('save'), saveText]);
 
+  const location = el('span',{ className:'city-name' });
   const root = el('header', { className: 'top-rail', role: 'banner' }, [
     el('div', { className: 'rail-section' }, [
       el('div', { className: 'brand-mark' }, [
         svgMark(),
         el('h1', { className: 'brand-title', text: 'AGORA GENESIS' }),
       ]),
-      chronicleBtn,
+      atlasTab, location,
+      el('div', { className: 'seg-group', role: 'group' }, [pauseBtn, ...speedBtns]),
       el('div', { className: 'metric-chip' }, [eraLabel, eraVal]),
       el('div', { className: 'metric-chip' }, [clockVal]),
       el('div', { className: 'metric-chip' }, [popLabel, popVal]),
@@ -129,7 +133,7 @@ export function createTopRail({
       el('div', { className: 'metric-chip' }, [weatherVal]),
     ]),
     el('div', { className: 'rail-section' }, [
-      el('div', { className: 'seg-group', role: 'group' }, [pauseBtn, ...speedBtns]),
+      chronicleBtn,
       promptBtn,
       paramsBtn,
       audioBtn,
@@ -144,6 +148,7 @@ export function createTopRail({
   let lastAudioState = false;
 
   function update(uiState = {}) {
+    location.textContent = SITES[sim.index].name;
     eraLabel.textContent = t('rail.era');
     eraVal.textContent = t(`eras.${sim.era}.short`);
     const seasonLabel = t(`seasons.${sim.world.season || 'spring'}`);
@@ -168,7 +173,7 @@ export function createTopRail({
     pauseBtn.setAttribute('aria-pressed', sim.paused ? 'true' : 'false');
     pauseBtn.setAttribute('aria-label', sim.paused ? t('rail.play') : t('rail.pause'));
 
-    const allowed = [1, 2, 5, 10];
+    const allowed = [1, 2, 5, 10, 25];
     speedBtns.forEach((btn, idx) => {
       const active = !sim.paused && sim.speed === allowed[idx];
       btn.setAttribute('aria-pressed', active ? 'true' : 'false');
