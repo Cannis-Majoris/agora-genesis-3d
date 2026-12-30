@@ -28,9 +28,13 @@ export function createVoices(report, host = window) {
   const settings = { local: true, rate: 1, volume: 0.9, voice: '', channel: 'both', focus: '' };
   let enabled = false, current = null, timer = null, last = '', direct = false;
   const pending = [];
-  const voices = () => (synth?.getVoices?.() || [])
-    .filter(v => v.lang?.slice(0,2).toLowerCase() === getLang() && (!settings.local || v.localService))
-    .sort((a,b) => rank(b) - rank(a) || a.name.localeCompare(b.name));
+  const voices = () => {
+    try {
+      return (synth?.getVoices?.() || [])
+        .filter(v => v.lang?.slice(0,2).toLowerCase() === getLang() && (!settings.local || v.localService))
+        .sort((a,b) => rank(b) - rank(a) || a.name.localeCompare(b.name));
+    } catch { return []; }
+  };
   const rank = v => (/natural|neural|premium|enhanced|multilingual/i.test(v.name) ? 4 : 0)
     + (v.default ? 1 : 0) + (v.lang === (getLang() === 'fr' ? 'fr-FR' : 'en-US') ? 2 : 0);
 
@@ -41,7 +45,9 @@ export function createVoices(report, host = window) {
     const speaking = current;
     current = null;
     last = '';
-    if (speaking) synth?.cancel();
+    if (speaking) {
+      try { synth?.cancel?.(); } catch { /* ignore speech cancel errors */ }
+    }
     report(null);
   }
   function next() {
@@ -87,7 +93,7 @@ export function createVoices(report, host = window) {
     timer = setTimeout(() => {
       if (current !== u) return;
       finish(true);
-      synth.cancel();
+      try { synth?.cancel?.(); } catch { /* ignore speech cancel errors */ }
     }, 7500 + text.length * 155 / u.rate);
     try { synth.speak(u); } catch { finish(true); }
   }

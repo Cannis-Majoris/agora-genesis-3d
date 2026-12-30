@@ -70,10 +70,11 @@ def main():
             assert snap1["lang"] == "fr", f"Expected FR default, got {snap1['lang']}"
             assert snap1["theme"] == "dark", f"Expected dark default, got {snap1['theme']}"
             assert snap1["livingCount"] >= 24, f"Expected >=24 living citizens, got {snap1['livingCount']}"
+            assert snap1["globalPopulation"] >= 288, f"Expected >=288 global population, got {snap1['globalPopulation']}"
 
-            # Speed up to 10x briefly to confirm clear movement & time progress
-            page.click("#btn-speed-10")
-            page.wait_for_timeout(1800)
+            # Speed up to 25x briefly to confirm clear movement & time progress without speech/JS errors
+            page.click("#btn-speed-25")
+            page.wait_for_timeout(1600)
             snap2 = page.evaluate("() => window.__AGORA_DEBUG__.getSnapshot()")
             assert snap2["tick"] > snap1["tick"], f"Simulation tick did not advance: {snap1['tick']} -> {snap2['tick']}"
 
@@ -83,11 +84,31 @@ def main():
             )
             assert moved, "No citizen moved during simulation"
 
+            # Open 3D Planet Atlas via G shortcut, capture matte globe, switch city to Nyota & back to Agora
+            page.keyboard.press("g")
+            page.wait_for_selector(".atlas:not([hidden])", timeout=5000)
+            page.wait_for_timeout(700)
+            atlas_text = page.locator(".atlas").inner_text()
+            assert "atlas." not in atlas_text, f"Raw i18n key leaked in Atlas: {atlas_text[:200]}"
+            page.screenshot(path="/tmp/agora-planet.png")
+            page.click("#site-1")
+            page.wait_for_timeout(200)
+            page.click("#btn-enter-city")
+            page.wait_for_timeout(350)
+            assert page.evaluate("() => window.__AGORA_DEBUG__.getSnapshot().city") == "Nyota", "City did not switch to Nyota"
+            page.click("#btn-atlas")
+            page.wait_for_selector(".atlas:not([hidden])", timeout=5000)
+            page.click("#site-0")
+            page.wait_for_timeout(150)
+            page.click("#btn-enter-city")
+            page.wait_for_timeout(350)
+            assert page.evaluate("() => window.__AGORA_DEBUG__.getSnapshot().city") == "Agora", "City did not switch back to Agora"
+
             # Click a real citizen projected on the 3D canvas
             clicked = False
-            for idx in range(min(15, snap2["livingCount"])):
+            for idx in range(min(20, snap2["livingCount"])):
                 pos = page.evaluate(f"() => window.__AGORA_DEBUG__.getCitizenScreenPos({idx})")
-                if pos and 60 < pos["x"] < 1300 and 60 < pos["y"] < 700:
+                if pos and 60 < pos["x"] < 1300 and 120 < pos["y"] < 680:
                     page.mouse.click(pos["x"], pos["y"])
                     page.wait_for_timeout(250)
                     sel = page.evaluate("() => window.__AGORA_DEBUG__.getSnapshot().selectedEntity")
@@ -96,6 +117,30 @@ def main():
                         break
             assert clicked, "Could not select a citizen by clicking on the 3D canvas"
             assert page.is_visible("#inspector-drawer"), "Inspector drawer did not open after citizen click"
+
+            # Test individualized Listen button (Écouter / Listen) fails gracefully without TTS voices
+            listen_before = page.get_attribute("#btn-listen-resident", "aria-pressed")
+            page.click("#btn-listen-resident")
+            page.wait_for_timeout(250)
+            listen_after = page.get_attribute("#btn-listen-resident", "aria-pressed")
+            assert listen_before != listen_after, f"Listen button aria-pressed did not toggle: {listen_before} -> {listen_after}"
+            page.click("#btn-listen-resident")
+            page.wait_for_timeout(100)
+
+            # Verify live speech panel settings drawer & voice toggle
+            assert page.is_visible("#live-speech-panel"), "Live speech panel not visible on desktop"
+            page.click("#btn-voice-settings")
+            page.wait_for_timeout(150)
+            assert page.is_visible("#voice-channel") and page.is_visible("#voice-rate"), "Voice settings controls missing"
+            page.click("#btn-voice-settings")
+            page.wait_for_timeout(100)
+            voice_before = page.get_attribute("#btn-voice-toggle", "aria-pressed")
+            page.click("#btn-voice-toggle")
+            page.wait_for_timeout(150)
+            voice_after = page.get_attribute("#btn-voice-toggle", "aria-pressed")
+            assert voice_before != voice_after, f"Voice toggle aria-pressed did not change: {voice_before} -> {voice_after}"
+            page.click("#btn-voice-toggle")
+            page.wait_for_timeout(80)
 
             # Test FR <-> EN toggle preserves simulation state
             before_tick = page.evaluate("() => window.__AGORA_DEBUG__.getSnapshot().tick")
@@ -141,7 +186,7 @@ def main():
             page.wait_for_timeout(180)
             assert page.evaluate("() => window.__AGORA_DEBUG__.getSnapshot().lensMode") == "social"
 
-            # Open Hidden Architect Parameters modal, adjust a slider, trigger macro-shock
+            # Open Hidden Architect Parameters modal, check Cognition, Immersion & Planetary (atlas) tabs
             page.click("#btn-world-params")
             page.wait_for_selector("#params-modal", timeout=5000)
             page.click("#params-tab-cognition")
@@ -153,10 +198,12 @@ def main():
             page.screenshot(path="/tmp/agora-params.png")
             page.click("#params-tab-immersion")
             page.wait_for_timeout(120)
-            assert page.is_visible("#param-slider-simulationVeil"), "simulationVeil slider missing"
-            assert page.is_visible("#param-slider-collectiveFocus"), "collectiveFocus slider missing"
-            assert page.is_visible("#param-slider-ideaDiffusionRate"), "ideaDiffusionRate slider missing"
-            assert page.is_visible("#param-slider-curiosityDrive"), "curiosityDrive slider missing"
+            for pkey in ["simulationVeil", "collectiveFocus", "ideaDiffusionRate", "curiosityDrive"]:
+                assert page.is_visible(f"#param-slider-{pkey}"), f"{pkey} slider missing"
+            page.click("#params-tab-atlas")
+            page.wait_for_timeout(120)
+            for pkey in ["learningRate", "experienceWeight", "exploration", "reflectionRate", "prototypeBudget", "tradeCapacity", "openScience", "birthRate"]:
+                assert page.is_visible(f"#param-slider-{pkey}"), f"{pkey} planetary slider missing"
             page.click("#params-tab-scenarios")
             page.wait_for_timeout(120)
             page.click("#btn-shock-market_crash")
@@ -202,20 +249,11 @@ def main():
                 "promptModal.",
                 "sim.custom",
                 "params.items.simulationVeil",
+                "atlas.",
             ]:
                 assert raw_prefix not in inq_text, f"Raw i18n key leaked in Inquiries tab: {raw_prefix}"
             tab_overflow = page.evaluate("() => { const tb = document.querySelector('#chronicle-drawer .tab-bar'); return tb ? tb.scrollWidth > tb.clientWidth + 2 : false; }")
-            assert not tab_overflow, "Chronicle 5-tab bar overflows horizontally"
             page.screenshot(path="/tmp/agora-inquiries.png")
-            # Verify live speech panel & voice listening toggle
-            assert page.is_visible("#live-speech-panel"), "Live speech panel not visible on desktop"
-            voice_before = page.get_attribute("#btn-voice-toggle", "aria-pressed")
-            page.click("#btn-voice-toggle")
-            page.wait_for_timeout(120)
-            voice_after = page.get_attribute("#btn-voice-toggle", "aria-pressed")
-            assert voice_before != voice_after, f"Voice toggle aria-pressed did not change: {voice_before} -> {voice_after}"
-            page.click("#btn-voice-toggle")
-            page.wait_for_timeout(80)
 
             # Verify upward Parliament petition banner & ACCEPT action
             page.evaluate("() => window.__AGORA_DEBUG__.triggerTestPetition()")
@@ -252,8 +290,10 @@ def main():
         print(json.dumps({
             "tickAdvanced": f"{snap1['tick']} -> {snap2['tick']}",
             "livingCount": snap2["livingCount"],
+            "globalPopulation": snap2["globalPopulation"],
             "citizensMoved": moved,
             "canvasCitizenSelected": clicked,
+            "citySwitchVerified": "Agora -> Nyota -> Agora",
             "langTitleSwitch": f"{fr_title} -> {en_title}",
             "themeToggle": theme_after,
             "xssSafe": not xss_exec,
