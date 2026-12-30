@@ -67,10 +67,19 @@ def main():
 
             # Wait for simulation to advance & citizens to move
             snap1 = page.evaluate("() => window.__AGORA_DEBUG__.getSnapshot()")
-            assert snap1["lang"] == "fr", f"Expected FR default, got {snap1['lang']}"
+            assert snap1["lang"] == "en", f"Expected EN default, got {snap1['lang']}"
+            assert page.evaluate("() => document.documentElement.lang") == "en", "Expected <html lang='en'>"
+            assert "3D Emergent Civilization Simulator" in page.title(), f"Expected EN title, got {page.title()}"
             assert snap1["theme"] == "dark", f"Expected dark default, got {snap1['theme']}"
             assert snap1["livingCount"] >= 24, f"Expected >=24 living citizens, got {snap1['livingCount']}"
             assert snap1["globalPopulation"] >= 288, f"Expected >=288 global population, got {snap1['globalPopulation']}"
+
+            # Verify EN/FR switcher is directly visible inside desktop viewport without horizontal scroll
+            d_lang_box = page.locator("#btn-lang-toggle").bounding_box()
+            assert d_lang_box and d_lang_box["x"] >= 0 and d_lang_box["x"] + d_lang_box["width"] <= 1366, (
+                f"Desktop #btn-lang-toggle not fully visible: {d_lang_box}"
+            )
+            assert "EN | FR" in page.locator("#btn-lang-toggle").inner_text()
 
             # Speed up to 25x briefly to confirm clear movement & time progress without speech/JS errors
             page.click("#btn-speed-25")
@@ -118,7 +127,13 @@ def main():
             assert clicked, "Could not select a citizen by clicking on the 3D canvas"
             assert page.is_visible("#inspector-drawer"), "Inspector drawer did not open after citizen click"
 
-            # Test individualized Listen button (Écouter / Listen) fails gracefully without TTS voices
+            # Verify autonomous goal/strategy fields in citizen inspector (English default)
+            inspector_text = page.locator("#inspector-drawer").inner_text()
+            assert "life." not in inspector_text, f"Raw life.* key leaked in inspector: {inspector_text[:240]}"
+            if "Current goal" in inspector_text:
+                assert "Goal contribution" in inspector_text, "Strategy field missing alongside goal in inspector"
+
+            # Test individualized Listen button (Listen / Écouter) fails gracefully without TTS voices
             listen_before = page.get_attribute("#btn-listen-resident", "aria-pressed")
             page.click("#btn-listen-resident")
             page.wait_for_timeout(250)
@@ -142,15 +157,24 @@ def main():
             page.click("#btn-voice-toggle")
             page.wait_for_timeout(80)
 
-            # Test FR <-> EN toggle preserves simulation state
+            # Test EN -> FR -> EN toggle preserves simulation state & translates visible HUD cleanly
             before_tick = page.evaluate("() => window.__AGORA_DEBUG__.getSnapshot().tick")
-            fr_title = page.title()
+            en_title = page.title()
             page.click("#btn-lang-toggle")
             page.wait_for_timeout(200)
-            en_title = page.title()
-            after_tick = page.evaluate("() => window.__AGORA_DEBUG__.getSnapshot().tick")
-            assert fr_title != en_title, f"Title did not toggle: {fr_title} == {en_title}"
-            assert after_tick >= before_tick, "Language toggle reset simulation tick"
+            fr_title = page.title()
+            fr_snap = page.evaluate("() => window.__AGORA_DEBUG__.getSnapshot()")
+            assert fr_snap["lang"] == "fr", f"Expected FR after toggle, got {fr_snap['lang']}"
+            assert fr_title != en_title, f"Title did not toggle: {en_title} == {fr_title}"
+            assert fr_snap["tick"] >= before_tick, "Language toggle reset simulation tick"
+            assert "Monde commun" in page.locator("#world-window").inner_text(), "Shared world link did not translate to FR"
+            assert "life." not in page.locator(".top-rail").inner_text(), "Raw life.* key leaked in FR top rail"
+            page.click("#btn-lang-toggle")
+            page.wait_for_timeout(200)
+            en_snap_back = page.evaluate("() => window.__AGORA_DEBUG__.getSnapshot()")
+            assert en_snap_back["lang"] == "en", f"Expected EN after second toggle, got {en_snap_back['lang']}"
+            assert en_snap_back["tick"] >= fr_snap["tick"], "Second language toggle reset simulation tick"
+            assert "Shared world" in page.locator("#world-window").inner_text(), "Shared world link did not translate back to EN"
 
             # Test DARK <-> PAPER toggle
             page.click("#btn-theme-toggle")
@@ -306,6 +330,42 @@ def main():
             snap_final = page.evaluate("() => window.__AGORA_DEBUG__.getSnapshot()")
             ctx.close()
 
+            # ---- Shared World (/?world=shared) observation-only verification ----
+            sctx = browser.new_context(viewport={"width": 1366, "height": 768})
+            spage = sctx.new_page()
+            spage.on("pageerror", lambda e: errors.append(f"shared pageerror: {e}"))
+            spage.on("console", lambda m: errors.append(f"shared console.error: {m.text}") if m.type == "error" else None)
+            spage.on("response", lambda r: errors.append(f"shared http {r.status}: {r.url}") if r.status >= 400 else None)
+
+            spage.goto(URL + "?world=shared", wait_until="domcontentloaded", timeout=20000)
+            spage.wait_for_function("() => !!window.__AGORA_DEBUG__", timeout=60000)
+            spage.wait_for_timeout(600)
+            ssnap = spage.evaluate("() => window.__AGORA_DEBUG__.getSnapshot()")
+            assert ssnap["clock"]["shared"] is True, f"Expected shared clock, got {ssnap['clock']}"
+            assert ssnap["lang"] == "en", f"Expected EN default in Shared World, got {ssnap['lang']}"
+            assert spage.evaluate("() => document.body.classList.contains('observing')"), "Missing body.observing class"
+            for locked_sel in ["#btn-pause", "#btn-open-prompt", "#btn-world-params", "#btn-save-modal"]:
+                assert not spage.locator(locked_sel).is_visible(), f"Mutation control {locked_sel} visible in Shared World"
+            spage.keyboard.press("Space")
+            spage.wait_for_timeout(150)
+            assert not spage.evaluate("() => window.__AGORA_DEBUG__.getSnapshot().paused"), "Space paused Shared World"
+            s_lang_box = spage.locator("#btn-lang-toggle").bounding_box()
+            assert s_lang_box and s_lang_box["x"] >= 0 and s_lang_box["x"] + s_lang_box["width"] <= 1366, (
+                f"Shared World #btn-lang-toggle not fully visible: {s_lang_box}"
+            )
+            assert "My world" in spage.locator("#world-window").inner_text()
+            assert "Spectator" in spage.locator("#world-status").inner_text()
+            spage.screenshot(path="/tmp/agora-shared.png")
+            spage.click("#btn-lang-toggle")
+            spage.wait_for_timeout(200)
+            assert spage.evaluate("() => window.__AGORA_DEBUG__.getSnapshot().lang") == "fr"
+            assert "Mon monde" in spage.locator("#world-window").inner_text()
+            assert "Observation" in spage.locator("#world-status").inner_text()
+            spage.click("#btn-lang-toggle")
+            spage.wait_for_timeout(150)
+            assert spage.evaluate("() => window.__AGORA_DEBUG__.getSnapshot().lang") == "en"
+            sctx.close()
+
             # ---- Mobile 390x844 ----
             mctx = browser.new_context(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True)
             mpage = mctx.new_page()
@@ -317,14 +377,27 @@ def main():
             mpage.wait_for_timeout(600)
             overflow_m = mpage.evaluate("() => document.documentElement.scrollWidth > window.innerWidth + 1")
             assert not overflow_m, "Mobile horizontal overflow detected at 390x844"
+            msnap = mpage.evaluate("() => window.__AGORA_DEBUG__.getSnapshot()")
+            assert msnap["lang"] == "en", f"Expected EN default on mobile, got {msnap['lang']}"
+            m_lang_box = mpage.locator("#btn-lang-toggle").bounding_box()
+            assert m_lang_box and m_lang_box["x"] >= 0 and m_lang_box["x"] + m_lang_box["width"] <= 390, (
+                f"Mobile #btn-lang-toggle not visible without scrolling at 390px: {m_lang_box}"
+            )
             mpage.screenshot(path="/tmp/agora-mobile.png")
+            mpage.click("#btn-lang-toggle")
+            mpage.wait_for_timeout(200)
+            assert mpage.evaluate("() => window.__AGORA_DEBUG__.getSnapshot().lang") == "fr"
+            assert not mpage.evaluate("() => document.documentElement.scrollWidth > window.innerWidth + 1"), "Mobile overflow after switching to FR"
+            mpage.click("#btn-lang-toggle")
+            mpage.wait_for_timeout(150)
+            assert mpage.evaluate("() => window.__AGORA_DEBUG__.getSnapshot().lang") == "en"
             mctx.close()
             browser.close()
 
         if errors:
             raise RuntimeError("Browser errors detected:\n" + "\n".join(errors))
 
-        print("Playwright verification PASSED (desktop 1366x768 + mobile 390x844).")
+        print("Playwright verification PASSED (desktop 1366x768 + shared world + mobile 390x844).")
         print(json.dumps({
             "tickAdvanced": f"{snap1['tick']} -> {snap2['tick']}",
             "livingCount": snap2["livingCount"],
@@ -332,7 +405,11 @@ def main():
             "citizensMoved": moved,
             "canvasCitizenSelected": clicked,
             "citySwitchVerified": "Agora -> Nyota -> Agora",
-            "langTitleSwitch": f"{fr_title} -> {en_title}",
+            "langDefault": snap1["lang"],
+            "langTitleSwitch": f"{en_title} -> {fr_title}",
+            "desktopLangBtnBox": d_lang_box,
+            "mobileLangBtnBox": m_lang_box,
+            "sharedWorldVerified": True,
             "themeToggle": theme_after,
             "xssSafe": not xss_exec,
             "inquiriesTotal": snap_final.get("inquiriesTotal"),

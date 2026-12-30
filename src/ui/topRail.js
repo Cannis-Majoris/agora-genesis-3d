@@ -19,7 +19,7 @@ export function createTopRail({
   onOpenSave,
 }) {
   const eraVal = el('span', { className: 'metric-value', text: 'I' });
-  const clockVal = el('span', { className: 'metric-value', text: '2026 J1' });
+  const clockVal = el('span', { className: 'metric-value', text: '2026 D1' });
   const popVal = el('span', { className: 'metric-value', text: '0' });
   const techVal = el('span', { className: 'metric-value', text: `0/${TECH_TREE.length}` });
   const weatherVal = el('span', { className: 'metric-value', text: '' });
@@ -86,7 +86,7 @@ export function createTopRail({
   const langBtn = el('button', {
     id: 'btn-lang-toggle',
     type: 'button',
-    className: 'btn btn-sm',
+    className: 'btn btn-sm lang-toggle',
     onClick: () => setLang(getLang() === 'fr' ? 'en' : 'fr'),
   });
 
@@ -134,6 +134,7 @@ export function createTopRail({
         svgMark(),
         el('h1', { className: 'brand-title', text: 'AGORA GENESIS' }),
       ]),
+      langBtn,
       atlasTab, location, view,
       el('div', { className: 'seg-group', role: 'group' }, [pauseBtn, ...speedBtns]),
       el('div', { className: 'metric-chip' }, [eraLabel, eraVal]),
@@ -148,7 +149,6 @@ export function createTopRail({
       promptBtn,
       paramsBtn,
       audioBtn,
-      langBtn,
       themeBtn,
       sim.limitTick || import.meta.env.VITE_ALLOW_EXTERNAL_AI !== '1' ? null : llmBtn,
       saveBtn,

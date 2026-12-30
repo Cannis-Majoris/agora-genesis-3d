@@ -201,7 +201,10 @@ body:has(.drawer-right:not(.collapsed)) .god-bar { max-width:calc(100vw - var(--
 .life-replay progress { width:100%; accent-color:var(--accent); }
 .life-replay a { margin-left:8px; }
 .top-rail .life-link { text-decoration:none; color:var(--accent); }
+.top-rail .lang-toggle { border-color:var(--border-strong, var(--accent)); color:var(--text); font-weight:700; letter-spacing:.04em; padding-inline:9px; }
+.top-rail .lang-toggle:hover { border-color:var(--accent); color:var(--accent); }
 .life-clock { font:11px var(--font-mono); color:var(--muted); }
+.life-replay .btn { margin-top:10px; }
 .observing .god-bar, .observing .inline-prompt-bar,
 .observing #inspector-tab-talk, .observing #btn-open-prompt,
 .observing #btn-world-params, .observing #btn-save-modal,

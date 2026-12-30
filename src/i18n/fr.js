@@ -22,6 +22,7 @@ export const fr = {
     "retry": "Réessayer",
     "unconfirmed": "Action non confirmée. Vérifie le monde après synchronisation.",
     "progress": "Évolution des six villes",
+    "skip": "Ouvrir maintenant",
     "advanced": "Pendant ton absence, les villes ont avancé de {n} cycles.",
     "invalid": "Sauvegarde illisible et préservée. Enregistrement auto suspendu.",
     "unavailable": "Stockage indisponible. Exporte ta planète avant de partir.",

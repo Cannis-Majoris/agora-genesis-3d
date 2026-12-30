@@ -307,7 +307,10 @@ sim.onChange((reason) => {
   }
 });
 
-onLangChange(() => refreshHud(true));
+onLangChange(() => {
+  speechFeed.stop();
+  refreshHud(true);
+});
 
 // Keyboard shortcuts
 document.addEventListener('keydown', (e) => {
