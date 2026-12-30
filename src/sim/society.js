@@ -1,4 +1,4 @@
-import { addMemory, grantSkill, updateMood, computeLogisticIq } from './citizen.js';
+import { addMemory, grantSkill, updateMood, computeLogisticIq, computeInfraCap } from './citizen.js';
 import { recordAnomaly, evaluateFaction } from './awakening.js';
 import { createDefaultWorldParams, PARAM_MAP } from './worldParams.js';
 
@@ -480,8 +480,9 @@ export function stepSociety(sim, dt) {
   let youngDep = 0;
   let elderDep = 0;
   let workingAge = 0;
+  const infraCap = computeInfraCap(sim);
   for (const c of living) {
-    c.iq = computeLogisticIq(sim, c);
+    c.iq = computeLogisticIq(sim, c, infraCap);
     iqSum += c.iq;
     if (c.currentAction === 'protest_plaza') protests += 1;
     if ((c.dissent || 0) >= 55) highDissentCount += 1;

@@ -1,5 +1,5 @@
 import { openStorage } from '../sim/planet.js';
-import { LOCAL_AWAY_MS, MAX_LOCAL_CATCHUP, elapsedSteps } from './clock.js';
+import { LOCAL_AWAY_MS, MAX_LOCAL_CATCHUP, MAX_CATCHUP_MS, yieldSlice, elapsedSteps } from './clock.js';
 import { t } from '../i18n/index.js';
 import { el } from '../ui/dom.js';
 
@@ -139,7 +139,7 @@ export async function localClock(sim, toast) {
     const steps = Math.min(rawSteps, MAX_LOCAL_CATCHUP);
     if (steps > 0) {
       sim.replaying = true;
-      if (steps <= 4) {
+      if (steps <= 12) {
         try {
           for (let i = 0; i < steps; i += 1) {
             sim.step();
@@ -152,6 +152,7 @@ export async function localClock(sim, toast) {
         }
       } else {
         // Run the real model in small slices so mobile and Chromebook UIs stay responsive.
+        const startedAt = performance.now();
         let skipped = false;
         const progress = el('progress', { max: steps, value: 0 });
         const label = el('p', { text: t('life.progress') });
@@ -162,7 +163,7 @@ export async function localClock(sim, toast) {
         dialog.showModal();
         try {
           for (let i = 0; i < steps && !document.hidden && !skipped;) {
-            const until = performance.now() + 18;
+            const until = performance.now() + 44;
             do {
               sim.step();
               hiddenAt += LOCAL_AWAY_MS;
@@ -170,7 +171,8 @@ export async function localClock(sim, toast) {
             } while (i < steps && !skipped && performance.now() < until);
             progress.value = i;
             label.textContent = t('life.progress') + ' · ' + i + ' / ' + steps;
-            if (i < steps && !skipped) await new Promise(resolve => setTimeout(resolve, 0));
+            if (skipped || (i >= 28 && performance.now() - startedAt >= MAX_CATCHUP_MS)) break;
+            if (i < steps) await yieldSlice();
           }
           state.advanced = progress.value;
           if (!document.hidden) toast('life.advanced', { n: state.advanced });
@@ -182,7 +184,7 @@ export async function localClock(sim, toast) {
     }
     if (!document.hidden) hiddenAt = undefined;
     busy = false;
-    await save(Date.now());
+    void save(Date.now());
     sim.refresh();
   }
 

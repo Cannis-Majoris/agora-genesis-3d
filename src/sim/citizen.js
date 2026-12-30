@@ -106,24 +106,29 @@ export function createBayesianState(traits, parentPrior = null) {
   };
 }
 
-export function computeLogisticIq(sim, c) {
-  const base = Number(c?.baseIq) || 132;
-  const cogMult = sim?.worldParams?.cognitiveMultiplier ?? 1.55;
+export function computeInfraCap(sim) {
   const buildings = Array.isArray(sim?.buildings) ? sim.buildings : [];
   let nUni = 0;
   let nData = 0;
-  for (const b of buildings) {
+  for (let i = 0; i < buildings.length; i += 1) {
+    const b = buildings[i];
     if (b.stage !== 'complete') continue;
     if (b.type === 'university') nUni += 1;
     else if (b.type === 'datacenter') nData += 1;
   }
   const archive = Array.isArray(sim?.archive) ? sim.archive : [];
   let citedTreatises = 0;
-  for (const tr of archive) {
-    if ((tr.citedByCount || 0) > 0) citedTreatises += 1;
+  for (let i = 0; i < archive.length; i += 1) {
+    if ((archive[i].citedByCount || 0) > 0) citedTreatises += 1;
   }
   const discoveries = typeof sim?.getDiscoveryCount === 'function' ? sim.getDiscoveryCount() : 0;
-  const infraCap = nUni * 18 + nData * 16 + Math.min(25, citedTreatises * 2.5) + discoveries * 3;
+  return nUni * 18 + nData * 16 + Math.min(25, citedTreatises * 2.5) + discoveries * 3;
+}
+
+export function computeLogisticIq(sim, c, precomputed = null) {
+  const base = Number(c?.baseIq) || 132;
+  const cogMult = sim?.worldParams?.cognitiveMultiplier ?? 1.55;
+  const infraCap = precomputed !== null ? precomputed : computeInfraCap(sim);
   const drive = (base - 100) * (0.55 + (cogMult - 1) * 0.65) + ((c?.evolutionLevel || 1) - 1) * 6 + infraCap * 0.35;
   const ceiling = 225 + Math.min(75, infraCap * 0.85) + Math.max(0, cogMult - 1.5) * 45;
   const raw = 100 + (ceiling - 100) / (1 + Math.exp(-(drive - 44) / 36));

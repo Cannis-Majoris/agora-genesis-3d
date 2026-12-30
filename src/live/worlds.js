@@ -1,6 +1,6 @@
 import { createPlanet, storePlanet, openStorage } from '../sim/planet.js';
 import { localClock } from './local.js';
-import { SHARED_TICK_MS, MAX_REPLICA_INITIAL, MAX_REPLICA_CATCHUP } from './clock.js';
+import { SHARED_TICK_MS, MAX_REPLICA_INITIAL, MAX_REPLICA_CATCHUP, MAX_CATCHUP_MS, yieldSlice } from './clock.js';
 import { t } from '../i18n/index.js';
 import { el } from '../ui/dom.js';
 
@@ -104,7 +104,7 @@ async function observatory() {
   if (sim.tick < initialTarget) {
     const gap = initialTarget - sim.tick;
     sim.replaying=true;
-    if (gap <= 4) {
+    if (gap <= 12) {
       try {
         while (sim.tick<initialTarget) sim.step();
       } finally {
@@ -112,22 +112,31 @@ async function observatory() {
       }
     } else {
       const startTick = sim.tick;
+      const startedAt = performance.now();
+      let skipped = false;
       const total = Math.max(1, gap);
       const label = el('p',{text:t('life.progress')});
       const progress = el('progress',{max:total,value:0});
+      const skipBtn = el('button',{type:'button',className:'btn btn-sm',text:t('life.skip'),onClick:()=>{ skipped = true; }});
       const backLink = el('a',{className:'btn btn-sm',href:'./',text:t('life.personal')});
-      const dialog = el('dialog',{className:'life-replay'},[label,progress,backLink]);
+      const dialog = el('dialog',{className:'life-replay'},[label,progress,skipBtn,backLink]);
       dialog.oncancel=e=>e.preventDefault();
       document.body.append(dialog);
       dialog.showModal();
       try {
-        while (sim.tick<initialTarget) {
-          const until=performance.now()+24;
-          do { sim.step(); } while (sim.tick<initialTarget && performance.now()<until);
+        while (sim.tick<initialTarget && !skipped) {
+          const until=performance.now()+44;
+          do {
+            sim.step();
+          } while (sim.tick<initialTarget && !skipped && performance.now()<until);
           progress.value = Math.min(progress.max, sim.tick - startTick);
           label.textContent=t('life.progress')+' · '+sim.tick+' / '+initialTarget;
           if (sim.tick-last>1000) cache();
-          await new Promise(resolve=>setTimeout(resolve,0));
+          if (skipped || (sim.tick - startTick >= 24 && performance.now() - startedAt >= MAX_CATCHUP_MS)) break;
+          if (sim.tick<initialTarget) await yieldSlice();
+        }
+        if (sim.tick < initialTarget) {
+          lag = Math.max(0, Math.floor(rawLimit()) - sim.tick);
         }
       } finally {
         dialog.remove();

@@ -24,6 +24,7 @@ function hashMix(seed, tick, id, salt = 0) {
 function pickFresh(sim, list, key, seedParts) {
   if (!Array.isArray(list) || !list.length) return null;
   const recent = Array.isArray(sim.liveSpeechLog) ? sim.liveSpeechLog.slice(0, 14) : [];
+  const recentEn = recent.map((entry) => String(entry.bi?.en || '').toLowerCase());
   const base = hashMix(seedParts[0], seedParts[1], seedParts[2], seedParts[3] || 0);
   const start = base % list.length;
   for (let i = 0; i < list.length; i += 1) {
@@ -32,7 +33,7 @@ function pickFresh(sim, list, key, seedParts) {
     const probe = typeof item === 'object' ? String(item.en || item.o?.en || '') : '';
     const cleaned = probe.replace(/^[A-ZÀ-Ÿ][a-zà-ÿ-]+,\s*/, '');
     const snippet = cleaned.length > 18 ? cleaned.slice(0, 26).toLowerCase() : '';
-    if (!snippet || !recent.some((entry) => String(entry.bi?.en || '').toLowerCase().includes(snippet))) {
+    if (!snippet || !recentEn.some((s) => s.includes(snippet))) {
       return item;
     }
   }

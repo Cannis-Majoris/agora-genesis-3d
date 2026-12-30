@@ -230,14 +230,18 @@ export class Simulation {
     if (!Array.isArray(this.liveSpeechLog)) this.liveSpeechLog = [];
     if (typeof this.nextSpeechId !== 'number') this.nextSpeechId = 1;
     const fp = speechObj.bi?.en || speechObj.rawText || `${speechObj.key || ''}|${JSON.stringify(speechObj.params || {})}`;
-    if (!speechObj.direct && fp) {
-      const norm = String(fp).toLowerCase().replace(/\s+/g, ' ').trim();
-      const recent = this.liveSpeechLog.slice(0, 10);
-      if (recent.some((entry) => {
-        const efp = entry.bi?.en || entry.rawText || `${entry.key || ''}|${JSON.stringify(entry.params || {})}`;
-        return String(efp).toLowerCase().replace(/\s+/g, ' ').trim() === norm;
-      })) {
-        return null;
+    const norm = fp ? String(fp).toLowerCase().replace(/\s+/g, ' ').trim() : '';
+    if (!speechObj.direct && norm) {
+      const limit = Math.min(10, this.liveSpeechLog.length);
+      for (let i = 0; i < limit; i += 1) {
+        const entry = this.liveSpeechLog[i];
+        let eNorm = entry._normFp;
+        if (eNorm === undefined) {
+          const efp = entry.bi?.en || entry.rawText || `${entry.key || ''}|${JSON.stringify(entry.params || {})}`;
+          eNorm = String(efp).toLowerCase().replace(/\s+/g, ' ').trim();
+          Object.defineProperty(entry, '_normFp', { value: eNorm, enumerable: false, configurable: true });
+        }
+        if (eNorm === norm) return null;
       }
     }
     const item = {
@@ -255,6 +259,7 @@ export class Simulation {
       day: this.world.day,
       tick: this.tick,
     };
+    Object.defineProperty(item, '_normFp', { value: norm, enumerable: false, configurable: true });
     this.liveSpeechLog.unshift(item);
     if (this.liveSpeechLog.length > 100) this.liveSpeechLog.length = 100;
     item.direct = Boolean(speechObj.direct);
@@ -740,7 +745,7 @@ export class Simulation {
         c.vz = step.vz;
         c.x = step.nx;
         c.z = step.nz;
-        c.y = walkingHeight(this, c.x, c.z);
+        c.y = walkingHeight(this, c.x, c.z, step.groundY);
         if (step.stepLen > 0.01) {
           c.heading = Math.atan2(c.vx, c.vz);
           c.walkPhase += step.stepLen * 2.4;
