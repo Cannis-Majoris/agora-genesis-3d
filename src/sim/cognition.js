@@ -37,7 +37,8 @@ import {
   maybeRefuteInquiry,
 } from './inquiry.js';
 import { experienceBonus, prototype } from './adaptation.js';
-import { t, tRaw } from '../i18n/index.js';
+import { composeThought, composePeerDialogue, composeDirectThoughtfulReply } from './discourse.js';
+import { t, tRaw, getLang } from '../i18n/index.js';
 
 function dist(ax, az, bx, bz) {
   return Math.hypot(ax - bx, az - bz);
@@ -98,7 +99,13 @@ export function evaluateTaskUtilities(sim, c) {
 
   const push = (score, task) => {
     if (sim.tick < c.blockedUntil && task.ref && task.ref === c.blockedRef) return;
-    candidates.push({ score: Math.round((score + preference(sim,c,task.action) + experienceBonus(sim, c, task.action) + sim.rng.range(0, 7)) * 10) / 10, task });
+    let boredom = 0;
+    if (sim.autonomous && Array.isArray(c.recentActions) && task.action !== 'eat' && task.action !== 'rest' && task.action !== 'warm_by_fire') {
+      for (const prev of c.recentActions) {
+        if (prev === task.action) boredom += 5.5;
+      }
+    }
+    candidates.push({ score: Math.round((score + preference(sim,c,task.action) + experienceBonus(sim, c, task.action) - boredom + sim.rng.range(0, 7)) * 10) / 10, task });
   };
 
   // 1. Rest in Apartment / Hospital / Shelter (respecting 24/7 chronotype)
@@ -526,6 +533,11 @@ export function chooseNextTask(sim, c) {
   const explore = canExplore && sim.worldParams.exploration > 0 &&
     sim.rng.chance(sim.worldParams.exploration * c.traits.curiosity * sim.worldParams.freeWillAutonomy / 200);
   const chosen = (explore ? sim.rng.pick(options) : ranked[0]).task;
+  if (sim.autonomous) {
+    if (!Array.isArray(c.recentActions)) c.recentActions = [];
+    c.recentActions.push(chosen.action);
+    if (c.recentActions.length > 4) c.recentActions.shift();
+  }
 
   c.lastDecision = {
     chosen: chosen.action,
@@ -964,11 +976,12 @@ export function performPeerConversation(sim, a, b) {
     const q = customOpen[sim.rng.int(0, customOpen.length - 1)];
     contributeToInquiry(sim, a, q.id);
     const params = { speaker: a.givenName, listener: b.givenName, topic: q.customTitle };
-    a.speech = { key: 'sim.customPeerDebate', params, rawText: null, kind: 'debate', custom: true, expiresTick: sim.tick + 16 };
+    const dlg = composePeerDialogue(sim, a, b, 'custom', { topic: q.customTitle });
+    a.speech = { key: 'sim.customPeerDebate', params, rawText: null, bi: dlg.opener, kind: 'debate', custom: true, expiresTick: sim.tick + 16 };
     sim.recordSpeech?.(a, a.speech);
     updateRelationship(a, b, 5, 4);
     updateRelationship(b, a, 5, 4);
-    sim.recordSpeech(b, { key: 'atlas.reply', params, kind: 'debate' });
+    sim.recordSpeech(b, { key: 'atlas.reply', params, bi: dlg.reply, kind: 'debate' });
     sim.logChronicle('debate', 'sim.customPeerDebate', params);
     return;
   }
@@ -986,11 +999,12 @@ export function performPeerConversation(sim, a, b) {
       updateRelationship(a, b, 6, 6, 'mentor');
       updateRelationship(b, a, 8, 9);
       const params = { a: a.givenName, b: b.givenName, techKey: teachable };
+      const dlg = composePeerDialogue(sim, a, b, 'teach', { techId: teachable });
       addMemory(a, { tick: sim.tick, year: sim.world.year, day: sim.world.day, type: 'social', importance: 0.55, tags: ['teach', 'tech'], valence: 0.35, key: 'sim.convTeach', params });
       addMemory(b, { tick: sim.tick, year: sim.world.year, day: sim.world.day, type: 'social', importance: 0.7, tags: ['learn', 'tech'], valence: 0.45, key: 'sim.convTeach', params });
-      a.speech = { key: 'sim.convTeach', params, rawText: null, kind: 'social', expiresTick: sim.tick + 12 };
+      a.speech = { key: 'sim.convTeach', params, rawText: null, bi: dlg.opener, kind: 'social', expiresTick: sim.tick + 12 };
       sim.recordSpeech(a, a.speech);
-      sim.recordSpeech(b, { key: 'atlas.learned', params, kind: 'social' });
+      sim.recordSpeech(b, { key: 'atlas.learned', params, bi: dlg.reply, kind: 'social' });
       sim.logChronicle('social', 'sim.convTeach', params);
       return;
     }
@@ -1000,13 +1014,14 @@ export function performPeerConversation(sim, a, b) {
     const f1 = a.epistemic.faction === 'none' ? 'traditionalist' : a.epistemic.faction;
     const f2 = b.epistemic.faction === 'none' ? 'traditionalist' : b.epistemic.faction;
     const params = { a: a.givenName, b: b.givenName, f1Key: f1, f2Key: f2, lineKey: f1 };
+    const dlg = composePeerDialogue(sim, a, b, 'debate');
     propagateSocialBelief(sim, a, b, 0.3);
     propagateSocialBelief(sim, b, a, 0.16);
     updateRelationship(a, b, f1 === f2 ? 5 : -2, 2);
     updateRelationship(b, a, f1 === f2 ? 5 : -2, 2);
-    a.speech = { key: 'sim.convDebate', params, rawText: null, kind: 'debate', expiresTick: sim.tick + 14 };
+    a.speech = { key: 'sim.convDebate', params, rawText: null, bi: dlg.opener, kind: 'debate', expiresTick: sim.tick + 14 };
     sim.recordSpeech(a, a.speech);
-    sim.recordSpeech(b, { key: f1 === f2 ? 'atlas.agree' : 'atlas.doubt', params, kind: 'debate' });
+    sim.recordSpeech(b, { key: f1 === f2 ? 'atlas.agree' : 'atlas.doubt', params, bi: dlg.reply, kind: 'debate' });
     sim.logChronicle('debate', 'sim.convDebate', params);
     return;
   }
@@ -1018,10 +1033,22 @@ export function performPeerConversation(sim, a, b) {
       memeKey: sharedMeme.templateKey || undefined,
       rawMeme: sharedMeme.rawName || undefined,
     };
+    const dlg = composePeerDialogue(sim, a, b, 'meme', { memeKey: sharedMeme.templateKey, rawMeme: sharedMeme.rawName });
     updateRelationship(a, b, 4, 4);
     updateRelationship(b, a, 4, 4);
-    a.speech = { key: 'sim.convMeme', params, rawText: null, kind: 'social', expiresTick: sim.tick + 11 };
+    a.speech = { key: 'sim.convMeme', params, rawText: null, bi: dlg.opener, kind: 'social', expiresTick: sim.tick + 11 };
     sim.recordSpeech?.(a, a.speech);
+    sim.recordSpeech?.(b, { key: 'atlas.reply', params, bi: dlg.reply, kind: 'social' });
+    return;
+  }
+
+  if (sim.autonomous) {
+    const dlg = composePeerDialogue(sim, a, b, 'organic');
+    updateRelationship(a, b, 2, 2);
+    updateRelationship(b, a, 2, 2);
+    a.speech = { key: 'atlas.line', params: { line: '' }, rawText: null, bi: dlg.opener, kind: 'social', expiresTick: sim.tick + 12 };
+    sim.recordSpeech?.(a, a.speech);
+    sim.recordSpeech?.(b, { key: 'atlas.reply', params: {}, bi: dlg.reply, kind: 'social' });
   }
 }
 
@@ -1050,6 +1077,7 @@ export function performReflection(sim, c) {
       if (q) params = q.isCustom ? { topic:q.customTitle } : { inquiryKey:q.catalogId };
     }
   }
+  const biThought = composeThought(sim, c);
   c.reflection = {
     tick: sim.tick,
     year: sim.world.year,
@@ -1057,6 +1085,7 @@ export function performReflection(sim, c) {
     key,
     params,
     rawText: null,
+    bi: biThought,
   };
   sim.recordSpeech(c, { ...c.reflection, kind: 'thought' });
   evaluateFaction(c);
@@ -1114,19 +1143,17 @@ export function composeLocalDirectReply(sim, c, message, isWhisper = false, refu
     return t('atlas.project', { topic:topic.isCustom ? topic.customTitle : t('inquiries.items.'+topic.catalogId+'.title') });
   }
 
-  let poolKey = 'sim.chatGrounded';
-  if (s >= 42 || anomalies >= 3) poolKey = 'sim.chatAwakened';
-  else if (s >= 18 || anomalies >= 1 || isWhisper) poolKey = 'sim.chatModerate';
-
-  const pool = tRaw(poolKey);
-  const template = Array.isArray(pool) && pool.length > 0
-    ? pool[sim.rng.int(0, pool.length - 1)]
-    : t('sim.chatAnalyzeReply');
-
-  const formatted = template
-    .replace(/\{action\}/g, t(`actions.${c.currentAction}`))
-    .replace(/\{anomalies\}/g, String(anomalies))
-    .replace(/\{pct\}/g, String(Math.round(s)));
+  let formatted;
+  if (s >= 42 || anomalies >= 3) {
+    const pool = tRaw('sim.chatAwakened');
+    const template = Array.isArray(pool) && pool.length > 0 ? pool[sim.rng.int(0, pool.length - 1)] : t('sim.chatAnalyzeReply');
+    formatted = template
+      .replace(/\{action\}/g, t(`actions.${c.currentAction}`))
+      .replace(/\{anomalies\}/g, String(anomalies))
+      .replace(/\{pct\}/g, String(Math.round(s)));
+  } else {
+    formatted = composeDirectThoughtfulReply(sim, c, snippet, isWhisper, getLang());
+  }
 
   const asksBigQ = /(philo|moral|ethiq|éthiq|psych|conscien|sens|meaning|libre|free will|scien|climat|justice|vérit|truth|question|créat|evol|évol)/.test(lower);
   const inquiryCtx = topic && (topic.isCustom || asksBigQ)

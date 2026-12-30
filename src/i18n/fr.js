@@ -6,6 +6,8 @@ export const fr = {
     "knowledge": "Développer mes compétences",
     "connection": "Nouer des liens",
     "security": "Constituer une réserve",
+    "creation": "Créer et inventer",
+    "justice": "Défendre l’équité civique",
     "strategy": "Effet de l’objectif",
     "trials": "Essais de cette stratégie",
     "choices": "Actions déjà tentées",

@@ -35,6 +35,19 @@ for (let i=0;i<160;i++) planet.step();
 assert.ok(planet.cities.slice(1).some(c=>c.inquiries.length>0));
 assert.ok(city.citizens.some(c=>c.intent.steps>0 && c.lastDecision && c.strategies));
 
+// Verify anti-repetition unscripted bilingual discourse & 6-goal autonomy
+const biSpeech = city.liveSpeechLog.filter(s => s.bi && s.bi.en && s.bi.fr);
+assert.ok(biSpeech.length >= 12, `Expected >=12 bilingual composed utterances, got ${biSpeech.length}`);
+const uniqueEn = new Set(biSpeech.map(s => s.bi.en.trim()));
+assert.ok(uniqueEn.size / biSpeech.length >= 0.8, `Expected >=80% unique utterances, got ${uniqueEn.size}/${biSpeech.length}`);
+for (let i = 1; i < biSpeech.length; i++) {
+  assert.notEqual(biSpeech[i].bi.en, biSpeech[i - 1].bi.en, 'Found back-to-back duplicate utterance');
+}
+assert.ok(biSpeech.some(s => s.bi.en !== s.bi.fr), 'EN and FR discourse must differ');
+const seenGoals = new Set(city.citizens.map(c => c.intent?.kind).filter(Boolean));
+assert.ok(seenGoals.size >= 3, `Expected diverse autonomous goals, got ${[...seenGoals].join(', ')}`);
+assert.ok(seenGoals.has('creation') || seenGoals.has('justice'), `Expected new creation/justice goals in ${[...seenGoals].join(', ')}`);
+
 const dir=mkdtempSync(join(tmpdir(),'agora-test-'));
 let clock=1700000000000;
 const start=()=>universe(join(dir,'test.db'),{limit:2,now:()=>clock});

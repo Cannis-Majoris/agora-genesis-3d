@@ -1,5 +1,6 @@
 import { addMemory, grantSkill, updateMood, computeLogisticIq } from './citizen.js';
 import { getDiscoverableTechs } from './techTree.js';
+import { composeInquirySpeech } from './discourse.js';
 
 export const INQUIRY_DOMAINS = ['philosophical', 'psychological', 'scientific', 'moral'];
 export const EVOLUTION_STAGES = [1, 2, 3, 4, 5];
@@ -587,6 +588,7 @@ export function injectCustomPrompt(sim, { prompt, title = '', domain = 'auto', c
     key: `sim.customChannelSpeech.${resolvedChannel}`,
     params: { name: initiator.givenName, topic: customTitle },
     rawText: null,
+    bi: composeInquirySpeech(sim, initiator, 'custom_broadcast', { domain: resolvedDomain, customTitle }),
     kind: 'debate',
     custom: true,
     expiresTick: sim.tick + 26,
@@ -758,6 +760,7 @@ export function proposeInquiry(sim, citizen, preferredDomain = null) {
       inquiryKey: chosen.id,
     },
     rawText: null,
+    bi: composeInquirySpeech(sim, citizen, 'raise', { domain: chosen.domain, inquiryId: chosen.id }),
     kind: 'debate',
     expiresTick: sim.tick + 18,
   };
@@ -851,6 +854,7 @@ export function maybeRefuteInquiry(sim, citizen, forceTargetId = null) {
       key: 'sim.inquiryRefuted',
       params: { name: citizen.givenName, inquiryKey: def.id, domainKey: def.domain },
       rawText: null,
+      bi: composeInquirySpeech(sim, citizen, 'refute', { domain: def.domain, inquiryId: def.id }),
       kind: 'debate',
       expiresTick: sim.tick + 18,
     };
@@ -935,6 +939,7 @@ export function contributeToInquiry(sim, citizen, inquiryId) {
         key: debateKey,
         params: debateParams,
         rawText: null,
+        bi: composeInquirySpeech(sim, citizen, 'contribute', { domain, inquiryId: isCustom ? null : def.id, customTitle: isCustom ? inquiry.customTitle : null }),
         kind: 'debate',
         custom: true,
         expiresTick: sim.tick + 18,
@@ -1094,6 +1099,7 @@ export function contributeToInquiry(sim, citizen, inquiryId) {
       key: solvedKey,
       params: speechParams,
       rawText: null,
+      bi: composeInquirySpeech(sim, citizen, 'solve', { domain, inquiryId: isCustom ? null : def.id, customTitle: isCustom ? inquiry.customTitle : null }),
       kind: 'discovery',
       custom: isCustom,
       expiresTick: sim.tick + 22,

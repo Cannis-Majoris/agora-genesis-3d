@@ -6,6 +6,8 @@ export const en = {
     "knowledge": "Develop skills",
     "connection": "Build connections",
     "security": "Grow savings",
+    "creation": "Create and invent",
+    "justice": "Defend civic fairness",
     "strategy": "Goal contribution",
     "trials": "Previous trials",
     "choices": "Actions attempted",

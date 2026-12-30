@@ -92,6 +92,9 @@ export function tRaw(key) {
 
 export function translateRichEntry(entry) {
   if (!entry) return '';
+  if (entry.bi && typeof entry.bi === 'object') {
+    return String(entry.bi[currentLang] || entry.bi.en || entry.bi.fr || '');
+  }
   if (entry.rawText) return String(entry.rawText);
   if (!entry.key) return '';
   const params = { ...(entry.params || {}) };

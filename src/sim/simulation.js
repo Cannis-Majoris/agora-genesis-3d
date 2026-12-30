@@ -228,6 +228,17 @@ export class Simulation {
     if (!citizen || !speechObj) return null;
     if (!Array.isArray(this.liveSpeechLog)) this.liveSpeechLog = [];
     if (typeof this.nextSpeechId !== 'number') this.nextSpeechId = 1;
+    const fp = speechObj.bi?.en || speechObj.rawText || `${speechObj.key || ''}|${JSON.stringify(speechObj.params || {})}`;
+    if (!speechObj.direct && fp) {
+      const norm = String(fp).toLowerCase().replace(/\s+/g, ' ').trim();
+      const recent = this.liveSpeechLog.slice(0, 10);
+      if (recent.some((entry) => {
+        const efp = entry.bi?.en || entry.rawText || `${entry.key || ''}|${JSON.stringify(entry.params || {})}`;
+        return String(efp).toLowerCase().replace(/\s+/g, ' ').trim() === norm;
+      })) {
+        return null;
+      }
+    }
     const item = {
       id: this.nextSpeechId++,
       citizenId: citizen.id,
@@ -238,6 +249,7 @@ export class Simulation {
       key: speechObj.key || null,
       params: speechObj.params || {},
       rawText: speechObj.rawText || null,
+      bi: speechObj.bi && typeof speechObj.bi === 'object' ? speechObj.bi : null,
       year: this.world.year,
       day: this.world.day,
       tick: this.tick,

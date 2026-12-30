@@ -15,6 +15,9 @@ const NATURAL_NAME_RE = /\b(aria|jenny|guy|davis|andrew|emma|brian|ava|allison|s
 const ROBOTIC_RE = /espeak|compact|festival|mbrola|eloquence|albert|bad news|bahh|bells|boing|bubbles|cellos|fred|good news|jester|junior|kathy|organ|ralph|superstar|trinoids|whisper|wobble|zarvox|microsoft (david|zira|mark|hortense|paul|julie) desktop/i;
 
 export function spokenText(item) {
+  if (item?.bi && typeof item.bi === 'object') {
+    return String(item.bi[getLang()] || item.bi.en || item.bi.fr || '');
+  }
   const alt = { 'sim.convTeach':'atlas.teachAlt', 'atlas.learned':'atlas.learnAlt', 'sim.inquiryRaised':'atlas.raiseAlt' };
   const key = (item.id % 2 && alt[item.key]) || lines[item.key] || item.key;
   const text = translateRichEntry({ ...item, key });
