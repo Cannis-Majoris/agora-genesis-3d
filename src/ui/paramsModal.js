@@ -9,7 +9,7 @@ import {
 
 function formatParamValue(def, value) {
   const num = Number(value);
-  const formatted = def.step < 1 ? num.toFixed(def.step < 0.1 ? 2 : 1) : String(Math.round(num));
+  const formatted = def.step < 1 ? num.toFixed(String(def.step).split('.')[1]?.length ?? 0) : String(Math.round(num));
   return `${formatted}${def.unit === 'pts' ? ' pts' : def.unit}`;
 }
 
@@ -230,6 +230,9 @@ export function openParamsModal({ host, sim, onToast, onClose }) {
           text: t('params.resetBtn'),
           onClick: () => {
             sim.applyPreset('contemporary_2026');
+            for (const def of PARAM_DEFS) {
+              if (def.category === 'atlas') sim.setWorldParam(def.key, def.default);
+            }
             if (onToast) onToast('params.resetDone');
             renderBody();
           },

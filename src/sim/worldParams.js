@@ -1,9 +1,19 @@
 // Hidden Architect Parameters Matrix — invisible to citizens unless deduced
 // through statistical changepoint audits by high-IQ researchers.
 
-export const PARAM_CATEGORIES = ['economy', 'climate', 'society', 'cognition', 'immersion'];
+export const PARAM_CATEGORIES = ['economy', 'climate', 'society', 'cognition', 'immersion', 'atlas'];
 
 export const PARAM_DEFS = [
+  // Planetary laboratory
+  { key: 'learningRate', category: 'atlas', min: 0.5, max: 5, step: 0.25, default: 1.5, unit: '×' },
+  { key: 'experienceWeight', category: 'atlas', min: 0, max: 2, step: 0.1, default: 1, unit: '×' },
+  { key: 'exploration', category: 'atlas', min: 0, max: 100, step: 5, default: 25, unit: '%' },
+  { key: 'reflectionRate', category: 'atlas', min: 0.5, max: 4, step: 0.25, default: 1.5, unit: '×' },
+  { key: 'prototypeBudget', category: 'atlas', min: 0, max: 10, step: 1, default: 3, unit: '' },
+  { key: 'tradeCapacity', category: 'atlas', min: 0, max: 20, step: 1, default: 6, unit: '' },
+  { key: 'openScience', category: 'atlas', min: 0, max: 100, step: 5, default: 65, unit: '%' },
+  { key: 'birthRate', category: 'atlas', min: 0.5, max: 5, step: 0.25, default: 2, unit: '×' },
+
   // Economy
   { key: 'taxRate', category: 'economy', min: 0, max: 65, step: 1, default: 32, unit: '%' },
   { key: 'interestRate', category: 'economy', min: 0, max: 15, step: 0.5, default: 3.5, unit: '%' },

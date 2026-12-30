@@ -1,3 +1,4 @@
+import { beginAction, learnOutcome, updateLab } from './adaptation.js';
 import { createRng } from './rng.js';
 import {
   createWorldState,
@@ -17,7 +18,7 @@ import {
   createInitialWildlife,
   computeClimate,
 } from './ecology.js';
-import { computeSteeredStep } from './navigation.js';
+import { computeSteeredStep, walkingHeight } from './navigation.js';
 import { createTechState, TECH_TREE, checkEraAdvancement } from './techTree.js';
 import {
   createBuilding,
@@ -53,7 +54,7 @@ import {
 import {
   createDefaultWorldParams,
   WORLD_PRESETS,
-  applyWorldParamChange,
+  applyWorldParamChange, clampParam,
 } from './worldParams.js';
 import {
   createSocietyState,
@@ -71,7 +72,8 @@ import { createLlmBridge } from './llmBridge.js';
 const SAVE_STORAGE_KEY = 'agora_genesis_save_v1';
 
 export class Simulation {
-  constructor(seed = 20261228) {
+  constructor(seed = 20261228, founders = 32) {
+    this.founders = founders;
     this.listeners = new Set();
     this.llm = createLlmBridge(() => this.emitChange('llm'));
     this.reset(seed);
@@ -134,14 +136,14 @@ export class Simulation {
       ['apartment', -20, 12, true],
       ['avenue', 1, 2, true],
       ['avenue', 11, 2, true],
-      ['apartment', -2, 18, false],
+      ['apartment', 7, 20, false],
     ];
     for (const [type, bx, bz, preComplete] of coreDistrict) {
       this.buildings.push(createBuilding(`bld_${this.nextBuildingId++}`, type, bx, bz, seed, preComplete));
     }
 
-    // Spawn 32 autonomous super-intelligent citizens across the 8 modern professions
-    const initialCount = 32;
+    // Spawn the founders across the eight professions.
+    const initialCount = this.founders;
     for (let i = 0; i < initialCount; i += 1) {
       const angle = (i / initialCount) * Math.PI * 2 + this.rng.range(-0.14, 0.14);
       const radius = this.rng.range(3.2, 14.0);
@@ -234,7 +236,9 @@ export class Simulation {
       tick: this.tick,
     };
     this.liveSpeechLog.unshift(item);
-    if (this.liveSpeechLog.length > 24) this.liveSpeechLog.length = 24;
+    if (this.liveSpeechLog.length > 100) this.liveSpeechLog.length = 100;
+    item.direct = Boolean(speechObj.direct);
+    this.onSpeech?.(item);
     return item;
   }
 
@@ -313,7 +317,7 @@ export class Simulation {
   }
 
   setSpeed(speed) {
-    const allowed = [1, 2, 5, 10];
+    const allowed = [1, 2, 5, 10, 25];
     const next = allowed.includes(speed) ? speed : 1;
     const prevLabel = this.paused ? 'PAUSE' : `${this.speed}x`;
     const changed = next !== this.speed || this.paused;
@@ -326,7 +330,7 @@ export class Simulation {
   }
 
   setPopCap(cap) {
-    this.popCap = Math.max(24, Math.min(60, Math.round(cap)));
+    this.popCap = Math.max(24, Math.min(128, Math.round(cap)));
     this.emitChange('config');
   }
 
@@ -499,11 +503,11 @@ export class Simulation {
     c.speech = {
       key: null,
       params: {},
-      rawText: localReply.slice(0, 140),
+      rawText: localReply,
       kind: refused ? 'debate' : 'anomaly',
       expiresTick: this.tick + 18,
     };
-    this.recordSpeech(c, c.speech);
+    this.recordSpeech(c, { ...c.speech, direct: true });
 
     this.llm.enqueue('user_chat', c, { isWhisper: true, refused }, clean);
     this.emitChange('chat');
@@ -564,11 +568,11 @@ export class Simulation {
     c.speech = {
       key: null,
       params: {},
-      rawText: localReply.slice(0, 140),
+      rawText: localReply,
       kind: c.epistemic.simulationSuspicion >= 35 ? 'anomaly' : 'social',
       expiresTick: this.tick + 18,
     };
-    this.recordSpeech(c, c.speech);
+    this.recordSpeech(c, { ...c.speech, direct: true });
 
     this.llm.enqueue('user_chat', c, { isWhisper: false }, clean);
     this.emitChange('chat');
@@ -605,6 +609,7 @@ export class Simulation {
     stepSociety(this, TICK_DT);
     stepEcology(this, TICK_DT);
     stepWildlife(this, TICK_DT);
+    updateLab(this);
 
     // 4. Autonomous urban blueprint placement
     this.blueprintTimer -= TICK_DT;
@@ -702,13 +707,26 @@ export class Simulation {
       const dz = c.targetZ - c.z;
       const d = Math.hypot(dx, dz);
 
+      // Reconsider an unreachable destination without granting its reward.
+      if (d > 1.35 && this.tick - (c.baseline?.tick ?? (c.departureTick ??= this.tick)) > 160) {
+        c.blockedUntil = this.tick + 64;
+        c.blockedRef = c.targetRef;
+        learnOutcome(this,c);
+        c.currentAction = 'idle';
+        c.targetX = c.x;
+        c.targetZ = c.z;
+        c.actionTimer = 0;
+        c.crossing = null;
+        c.departureTick = this.tick;
+        continue;
+      }
       if (d > 1.35) {
         const step = computeSteeredStep(this, c, TICK_DT);
         c.vx = step.vx;
         c.vz = step.vz;
         c.x = step.nx;
         c.z = step.nz;
-        c.y = getElevation(c.x, c.z, this.seed);
+        c.y = walkingHeight(this, c.x, c.z);
         if (step.stepLen > 0.01) {
           c.heading = Math.atan2(c.vx, c.vz);
           c.walkPhase += step.stepLen * 2.4;
@@ -719,7 +737,10 @@ export class Simulation {
         c.actionTimer -= TICK_DT;
         if (c.actionTimer <= 0) {
           completeTaskAction(this, c);
+          learnOutcome(this, c);
           const next = chooseNextTask(this, c);
+          beginAction(this, c);
+          c.crossing = null;
           c.currentAction = next.action;
           c.targetX = next.x;
           c.targetZ = next.z;
@@ -730,7 +751,7 @@ export class Simulation {
         }
       }
 
-      if (this.tick - c.lastReflectionTick >= 90 + (i % 7) * 8) {
+      if (this.tick - c.lastReflectionTick >= (90 + (i % 7) * 8) / this.worldParams.reflectionRate) {
         performReflection(this, c);
       }
     }
@@ -753,7 +774,7 @@ export class Simulation {
     // 7. Births
     this.birthTimer -= TICK_DT;
     if (this.birthTimer <= 0) {
-      this.birthTimer = 38;
+      this.birthTimer = 38 / this.worldParams.birthRate;
       const aliveList = this.citizens.filter((c) => c.alive);
       if (aliveList.length < this.popCap && this.world.stockpile.food > 55) {
         const adults = aliveList.filter((c) => c.age >= 20 && c.age <= 52);
@@ -806,10 +827,11 @@ export class Simulation {
       }
     }
 
-    if (this.citizens.length > 96) {
+    if (this.citizens.length > 160) {
       this.citizens = this.citizens.filter((c) => c.alive);
     }
 
+    updateLab(this); // Include births in the next demand band.
     if (this.tick % 24 === 0) stepInquiryEngine(this);
     if (this.tick % 12 === 0) stepPerturbationTests(this);
     if (this.tick % 64 === 0) maybeEmitPetition(this);
@@ -843,8 +865,10 @@ export class Simulation {
     return n;
   }
 
-  serialize() {
-    return JSON.stringify({
+  serialize() { return JSON.stringify(this.snapshot()); }
+
+  snapshot() {
+    return {
       version: 4,
       seed: this.seed,
       rngState: this.rng.getState(),
@@ -882,7 +906,7 @@ export class Simulation {
       culture: this.culture,
       experiments: this.experiments,
       telemetry: this.telemetry,
-    });
+    };
   }
 
   deserialize(rawJson) {
@@ -896,8 +920,8 @@ export class Simulation {
     this.tick = Number(data.tick) || 0;
     this.simTime = Number(data.simTime) || 0;
     this.paused = Boolean(data.paused);
-    this.speed = [1, 2, 5, 10].includes(data.speed) ? data.speed : 1;
-    this.popCap = Math.max(24, Math.min(60, Number(data.popCap) || 48));
+    this.speed = [1, 2, 5, 10, 25].includes(data.speed) ? data.speed : 1;
+    this.popCap = Math.max(24, Math.min(128, Number(data.popCap) || 48));
     this.era = Math.max(1, Math.min(5, Number(data.era) || 1));
     this.nextCitizenId = Number(data.nextCitizenId) || 100;
     this.nextBuildingId = Number(data.nextBuildingId) || 50;
@@ -911,7 +935,10 @@ export class Simulation {
     this.whisperCount = Number(data.whisperCount) || 0;
     this.birthTimer = Number(data.birthTimer) || 22;
     this.blueprintTimer = Number(data.blueprintTimer) || 14;
-    this.worldParams = { ...createDefaultWorldParams(), ...(data.worldParams || {}) };
+    this.worldParams = createDefaultWorldParams();
+    for (const key of Object.keys(this.worldParams)) {
+      if (data.worldParams?.[key] != null) this.worldParams[key] = clampParam(key, data.worldParams[key]);
+    }
     this.hiddenShocks = Array.isArray(data.hiddenShocks) ? data.hiddenShocks : [];
     const baseSoc = createSocietyState();
     this.society = {
@@ -931,7 +958,10 @@ export class Simulation {
     if (!this.world.wildlife) {
       this.world.wildlife = createInitialWildlife(this.rng, this.seed);
     }
-    computeClimate(this.world, this.tick, this.society?.warmingAnomaly ?? 1.32);
+    // Saved climate already includes the current tick's wind rotation.
+    if (!Number.isFinite(this.world.windAngle) || !Number.isFinite(this.world.temperature)) {
+      computeClimate(this.world, this.tick, this.society?.warmingAnomaly ?? 1.32);
+    }
 
     this.techState = data.techState || createTechState();
     this.techProgress = data.techProgress || {};

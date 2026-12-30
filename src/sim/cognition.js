@@ -35,6 +35,7 @@ import {
   evolveCitizen,
   maybeRefuteInquiry,
 } from './inquiry.js';
+import { experienceBonus, prototype } from './adaptation.js';
 import { t, tRaw } from '../i18n/index.js';
 
 function dist(ax, az, bx, bz) {
@@ -95,7 +96,8 @@ export function evaluateTaskUtilities(sim, c) {
   const values = c.values || {};
 
   const push = (score, task) => {
-    candidates.push({ score: Math.round((score + sim.rng.range(0, 7)) * 10) / 10, task });
+    if (sim.tick < c.blockedUntil && task.ref && task.ref === c.blockedRef) return;
+    candidates.push({ score: Math.round((score + experienceBonus(sim, c, task.action) + sim.rng.range(0, 7)) * 10) / 10, task });
   };
 
   // 1. Rest in Apartment / Hospital / Shelter (respecting 24/7 chronotype)
@@ -130,7 +132,7 @@ export function evaluateTaskUtilities(sim, c) {
   // 3. Eat / dining
   if (sim.world.stockpile.food >= 2) {
     const plaza = findNearestBuilding(sim, c.x, c.z, (b) => b.stage === 'complete' && (b.type === 'plaza' || b.type === 'apartment'));
-    push(c.needs.hunger > 72 ? 96 + (c.needs.hunger - 72) : c.needs.hunger * 0.45, {
+    push(c.needs.hunger > 72 ? 124 + (c.needs.hunger - 72) : c.needs.hunger * 0.45, {
       action: 'eat',
       x: plaza ? plaza.x : 6,
       z: plaza ? plaza.z : 2,
@@ -484,11 +486,11 @@ export function evaluateTaskUtilities(sim, c) {
   }
 
   // 15. Fallback resource gathering if stockpile runs low
-  if (sim.world.stockpile.food < 45 || sim.world.stockpile.stone < 30 || sim.world.stockpile.ore < 25) {
-    const want = sim.world.stockpile.food < 45 ? 'food' : sim.world.stockpile.ore < 25 ? 'ore' : 'stone';
+  if (sim.world.stockpile.food < 72 || sim.world.stockpile.stone < 30 || sim.world.stockpile.ore < 25) {
+    const want = sim.world.stockpile.food < 72 ? 'food' : sim.world.stockpile.ore < 25 ? 'ore' : 'stone';
     const node = findNearestResource(sim, c.x, c.z, want);
     if (node) {
-      push(48, {
+      push(want === 'food' ? 56 + Math.max(0, 62 - sim.world.stockpile.food) + c.needs.hunger * 0.19 : 48, {
         action: want === 'food' ? 'forage' : want === 'ore' ? 'gather_ore' : 'gather_stone',
         x: node.x,
         z: node.z,
@@ -516,10 +518,17 @@ export function evaluateTaskUtilities(sim, c) {
 
 export function chooseNextTask(sim, c) {
   const ranked = evaluateTaskUtilities(sim, c);
-  const chosen = ranked[0].task;
+  // Try alternatives only when the agent is safe and they are competitive.
+  const options = ranked.slice(1, 3).filter(item => item.score >= ranked[0].score - 18);
+  const canExplore = options.length && c.needs.energy > 30 && c.needs.hunger < 65 && c.health > 55;
+  const explore = canExplore && sim.worldParams.exploration > 0 &&
+    sim.rng.chance(sim.worldParams.exploration * c.traits.curiosity * sim.worldParams.freeWillAutonomy / 200);
+  const chosen = (explore ? sim.rng.pick(options) : ranked[0]).task;
 
   c.lastDecision = {
     chosen: chosen.action,
+    explored: Boolean(explore),
+    learnedBonus: experienceBonus(sim, c, chosen.action),
     scores: ranked.slice(0, 3).map((item) => ({
       action: item.task.action,
       score: Math.round(item.score),
@@ -541,6 +550,7 @@ export function chooseNextTask(sim, c) {
 
 export function completeTaskAction(sim, c) {
   const act = c.currentAction;
+  if (['research','work_research','run_experiment','self_learn'].includes(act)) prototype(sim, c);
 
   if (act === 'rest' || act === 'warm_by_fire') {
     c.needs.energy = Math.min(100, c.needs.energy + 34);
@@ -554,8 +564,8 @@ export function completeTaskAction(sim, c) {
   if (act === 'eat') {
     const take = Math.min(2, sim.world.stockpile.food);
     sim.world.stockpile.food -= take;
-    c.needs.hunger = Math.max(0, c.needs.hunger - 48);
-    c.needs.energy = Math.min(100, c.needs.energy + 10);
+    c.needs.hunger = Math.max(0, c.needs.hunger - 24 * take);
+    c.needs.energy = Math.min(100, c.needs.energy + 5 * take);
     updateMood(c, { dValence: 0.06, dStress: -0.05 });
     return;
   }
@@ -814,6 +824,7 @@ export function completeTaskAction(sim, c) {
         expiresTick: sim.tick + 16,
       };
 
+      sim.recordSpeech(c, c.speech);
       const treatise = {
         id: `trt_${sim.nextTreatiseId++}`,
         authorId: c.id,
@@ -914,6 +925,7 @@ export function completeTaskAction(sim, c) {
         kind: 'debate',
         expiresTick: sim.tick + 18,
       };
+      sim.recordSpeech(c, c.speech);
       sim.logChronicle('debate', 'sim.convDebate', lineParams);
       sim.enqueueLlmEvent('plaza_debate', c, { partner: target.name, faction });
     }
@@ -949,6 +961,7 @@ export function performPeerConversation(sim, a, b) {
     sim.recordSpeech?.(a, a.speech);
     updateRelationship(a, b, 5, 4);
     updateRelationship(b, a, 5, 4);
+    sim.recordSpeech(b, { key: 'atlas.reply', params, kind: 'debate' });
     sim.logChronicle('debate', 'sim.customPeerDebate', params);
     return;
   }
@@ -969,6 +982,8 @@ export function performPeerConversation(sim, a, b) {
       addMemory(a, { tick: sim.tick, year: sim.world.year, day: sim.world.day, type: 'social', importance: 0.55, tags: ['teach', 'tech'], valence: 0.35, key: 'sim.convTeach', params });
       addMemory(b, { tick: sim.tick, year: sim.world.year, day: sim.world.day, type: 'social', importance: 0.7, tags: ['learn', 'tech'], valence: 0.45, key: 'sim.convTeach', params });
       a.speech = { key: 'sim.convTeach', params, rawText: null, kind: 'social', expiresTick: sim.tick + 12 };
+      sim.recordSpeech(a, a.speech);
+      sim.recordSpeech(b, { key: 'atlas.learned', params, kind: 'social' });
       sim.logChronicle('social', 'sim.convTeach', params);
       return;
     }
@@ -983,6 +998,8 @@ export function performPeerConversation(sim, a, b) {
     updateRelationship(a, b, f1 === f2 ? 5 : -2, 2);
     updateRelationship(b, a, f1 === f2 ? 5 : -2, 2);
     a.speech = { key: 'sim.convDebate', params, rawText: null, kind: 'debate', expiresTick: sim.tick + 14 };
+    sim.recordSpeech(a, a.speech);
+    sim.recordSpeech(b, { key: f1 === f2 ? 'atlas.agree' : 'atlas.doubt', params, kind: 'debate' });
     sim.logChronicle('debate', 'sim.convDebate', params);
     return;
   }
@@ -1011,6 +1028,21 @@ export function performReflection(sim, c) {
   } else if ((c.iq || 130) >= 150 || c.traits.curiosity > 0.6) {
     key = 'sim.reflectionCurious';
   }
+  if (key !== 'sim.reflectionAwakening') {
+    if (c.needs.hunger > 65) key = 'atlas.hungry';
+    else if (c.needs.energy < 30) key = 'atlas.tired';
+    else if (c.lastDecision?.explored) key = 'atlas.explore';
+    else if (c.currentAction === 'work_research' && sim.world.lab) {
+      key = 'atlas.powerThought';
+      params = { score: sim.world.lab.score.toFixed(1) };
+    } else if (sim.world.weather === 'storm') key = 'atlas.storm';
+    else if (c.lastDecision?.learnedBonus > 1) key = 'atlas.repeat';
+    else if (c.activeQuestionId) {
+      const q = sim.inquiries.find(q => q.id === c.activeQuestionId);
+      key = q ? 'atlas.recall' : 'atlas.question';
+      if (q) params = q.isCustom ? { topic:q.customTitle } : { inquiryKey:q.catalogId };
+    }
+  }
   c.reflection = {
     tick: sim.tick,
     year: sim.world.year,
@@ -1019,6 +1051,7 @@ export function performReflection(sim, c) {
     params,
     rawText: null,
   };
+  sim.recordSpeech(c, { ...c.reflection, kind: 'thought' });
   evaluateFaction(c);
   evolveCitizen(sim, c, 2.0);
   updateMood(c, { dStress: -0.04, dValence: c.health > 75 ? 0.02 : -0.02 });
@@ -1044,10 +1077,34 @@ export function composeLocalDirectReply(sim, c, message, isWhisper = false, refu
   const s = c.epistemic.simulationSuspicion;
   const anomalies = c.epistemic.anomalyCount;
   const snippet = String(message || '').trim().slice(0, 80);
-  const soc = sim.society || {};
+  const lower = snippet.toLowerCase();
+  const open = getOpenInquiries(sim);
+  const topic = open.find(q => q.id === c.activeQuestionId) || open.find(q => q.isCustom) || open[0];
+  const lab = sim.world.lab;
+  if (refused) return t('sim.chatFreeWillRefusal');
 
-  if (refused) {
-    return `${t('sim.chatFreeWillRefusal')} (${t('lab.iq')} ${c.iq || 140}, ${t(`ideologies.${c.ideology || 'social_democrat'}`)})`;
+  // Use only facts available to the speaker. Leave free-form reasoning to the optional LLM.
+  if (lab && /énergi|energ|solaire|solar|batter|éolien|wind power|électri|electric|grid|prototype/.test(lower)) {
+    const [solar, wind, battery] = lab.plan;
+    return t('atlas.answerGrid', { solar, wind, battery, trials:lab.trials, score:Math.round(lab.score) });
+  }
+  if (/faim|manger|nourriture|vivres|hungry|food|rations/.test(lower)) {
+    return t('atlas.food', { food:Math.floor(sim.world.stockpile.food), people:sim.getLivingCount() });
+  }
+  if (/météo|meteo|températur|temperature|temps fait|weather/.test(lower)) {
+    return t('atlas.weatherNow', { temp:Math.round(sim.world.temperature) });
+  }
+  if (/habitant|population|résident|residents|how many people/.test(lower)) {
+    return t('atlas.census', { people:sim.getLivingCount() });
+  }
+  if (/ça va|vas.tu|tu vas|how are you|how do you feel/.test(lower)) {
+    return t(c.needs.hunger > 65 ? 'atlas.hungry' : c.needs.energy < 30 ? 'atlas.tired' : 'atlas.how');
+  }
+  if (/^(salut|bonjour|bonsoir|hello|hi|hey|coucou)[ !?.]*$|appelles|ton nom|your name|qui es.tu|who are you/.test(lower)) {
+    return t('atlas.intro', { name:c.givenName });
+  }
+  if (topic && /projet|recherch|étudi|travaux|travail|project|research|studying|working on/.test(lower)) {
+    return t('atlas.project', { topic:topic.isCustom ? topic.customTitle : t('inquiries.items.'+topic.catalogId+'.title') });
   }
 
   let poolKey = 'sim.chatGrounded';
@@ -1064,30 +1121,10 @@ export function composeLocalDirectReply(sim, c, message, isWhisper = false, refu
     .replace(/\{anomalies\}/g, String(anomalies))
     .replace(/\{pct\}/g, String(Math.round(s)));
 
-  const ctx = t('sim.chatModernContext', {
-    iq: String(c.iq || 140),
-    ideology: t(`ideologies.${c.ideology || 'social_democrat'}`),
-    gdp: String(Math.round(soc.gdp ?? 100)),
-    gini: String(soc.gini ?? 0.34),
-    co2: String(Math.round(soc.co2Ppm ?? 425)),
-    season: t(`seasons.${sim.world.season || 'spring'}`),
-    temp: String(Math.round(sim.world.temperature ?? 16)),
-  });
-
-  const openInqs = getOpenInquiries(sim);
-  const openInq = openInqs.find((q) => q.isCustom) || openInqs[0];
-  let inquiryCtx = '';
-  const lower = snippet.toLowerCase();
-  const asksBigQ = /(philo|moral|ethiq|éthiq|psych|conscien|sens|meaning|libre|free will|scien|climat|ia|ai|justice|vérit|truth|question|créat|evol|évol)/.test(lower);
-  if (openInq && (openInq.isCustom || asksBigQ || c.activeQuestionId === openInq.id || sim.rng.chance(0.5))) {
-    inquiryCtx = ' ' + t('sim.chatInquiryContext', {
-      level: String(c.evolutionLevel || 1),
-      stage: t(`evolution.${c.evolutionLevel || 1}`),
-      inquiry: openInq.isCustom ? openInq.customTitle : t(`inquiries.items.${openInq.catalogId}.title`),
-      domain: t(`inquiries.domains.${openInq.domain}`),
-      solved: String(c.problemsSolved || 0),
-    });
-  }
+  const asksBigQ = /(philo|moral|ethiq|éthiq|psych|conscien|sens|meaning|libre|free will|scien|climat|justice|vérit|truth|question|créat|evol|évol)/.test(lower);
+  const inquiryCtx = topic && (topic.isCustom || asksBigQ)
+    ? ' ' + t('atlas.project', { topic:topic.isCustom ? topic.customTitle : t('inquiries.items.'+topic.catalogId+'.title') })
+    : '';
 
   // Free-will autonomous pushback if high autonomy/dissent
   let pushback = '';
@@ -1102,8 +1139,8 @@ export function composeLocalDirectReply(sim, c, message, isWhisper = false, refu
       snippet,
       pct: Math.round(Math.min(99.9, s + (isWhisper ? 6 : 2))),
     });
-    return `${formatted} ${suffix} ${ctx}${inquiryCtx}${pushback}`;
+    return `${formatted} ${suffix}${inquiryCtx}${pushback}`;
   }
 
-  return `${formatted} ${ctx}${inquiryCtx}${pushback}`;
+  return `${formatted}${inquiryCtx}${pushback}`;
 }

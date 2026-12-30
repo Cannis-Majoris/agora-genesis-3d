@@ -1,6 +1,8 @@
 import './styles/main.css';
 import { initLang, onLangChange, t, getLang } from './i18n/index.js';
-import { Simulation } from './sim/simulation.js';
+import { createPlanet, SITES } from './sim/planet.js';
+import { createAtlas } from './ui/atlas.js';
+import './styles/studio.css';
 import { AgoraScene } from './render/scene.js';
 import { createSoundscape } from './render/audio.js';
 import { createTopRail } from './ui/topRail.js';
@@ -40,7 +42,7 @@ function showToast(key, params = {}) {
   }, 3400);
 }
 
-const sim = new Simulation(20261228);
+const sim = createPlanet(20261228);
 const soundscape = createSoundscape();
 sim.onToast = (key, params) => showToast(key, params);
 sim.onAudioChime = (kind) => soundscape.playDiscoveryChime(kind);
@@ -88,6 +90,8 @@ const chronicle = createChronicle({
 });
 
 const inspector = createInspector({
+  onListen: id => speechFeed.focusCitizen(id),
+  listeningTo: id => speechFeed.listeningTo(id),
   sim,
   scene,
   onSelectCitizen: (id) => {
@@ -144,15 +148,6 @@ const godTools = createGodTools({
 
 const speechFeed = createSpeechFeed({
   sim,
-  getVoiceEnabled: () => soundscape.isVoiceEnabled(),
-  onToggleVoice: () => {
-    const next = !soundscape.isVoiceEnabled();
-    soundscape.setVoiceEnabled(next);
-    showToast(next ? 'speechFeed.voiceEnabledToast' : 'speechFeed.voiceDisabledToast');
-  },
-  onSpeakItem: (citId, text, lang) => {
-    soundscape.speakUtterance(citId, text, lang, false);
-  },
   onSelectCitizen: (id) => {
     const entity = { kind: 'citizen', id };
     selectedEntity = entity;
@@ -174,7 +169,9 @@ const petitionBanner = createPetitionBanner({
   },
 });
 
+const atlas = createAtlas({ sim, scene, viewport: viewportRoot, onOpen: speechFeed.stop });
 const topRail = createTopRail({
+  atlasTab: atlas.tab,
   sim,
   getTheme: () => currentTheme,
   getAudioEnabled: () => soundscape.isEnabled(),
@@ -245,10 +242,14 @@ hudRoot.appendChild(petitionBanner.root);
 hudRoot.appendChild(chronicle.root);
 hudRoot.appendChild(inspector.root);
 hudRoot.appendChild(godTools.root);
+new ResizeObserver(() => {
+  document.documentElement.style.setProperty('--tools-h', godTools.root.offsetHeight + 'px');
+}).observe(godTools.root);
 hudRoot.appendChild(speechFeed.root);
 
 function refreshHud(forceInspector = false) {
   viewportRoot.setAttribute('aria-label', t('meta.viewportAria'));
+  atlas.render();
   canvasHint.textContent = t('hint.controls');
   canvasHint.classList.toggle('hidden', leftOpen || rightOpen);
   topRail.update({ leftOpen, rightOpen });
@@ -261,10 +262,12 @@ function refreshHud(forceInspector = false) {
 
 scene.onSimStepped = () => {
   uiThrottle += 1;
+  if (uiThrottle % 2 === 0) atlas.render();
   soundscape.update(sim.world);
   if (uiThrottle % 4 === 0) {
     topRail.update({ leftOpen, rightOpen });
     petitionBanner.render();
+    godTools.updateStocks();
     speechFeed.render();
   }
   if (uiThrottle % 10 === 0) {
@@ -274,13 +277,20 @@ scene.onSimStepped = () => {
 };
 
 sim.onChange((reason) => {
+  if (['visit','reset','load'].includes(reason)) {
+    selectedEntity = null;
+    rightOpen = leftOpen = false;
+    inspector.setOpen(false);
+    inspector.setSelectedEntity(null);
+    chronicle.setOpen(false);
+    godTools.setShifted(false);
+    speechFeed.setShiftedRight(false);
+    scene.setSelectedEntity(null);
+    scene.resetCamera();
+    atlas.close();
+  }
+  if (reason === 'time' && sim.paused) speechFeed.stop();
   if (reason === 'chat' || reason === 'llm') {
-    if (reason === 'chat' && soundscape.isVoiceEnabled()) {
-      const latest = sim.liveSpeechLog?.[0];
-      if (latest?.rawText) {
-        soundscape.speakUtterance(latest.citizenId, latest.rawText, getLang(), true);
-      }
-    }
     if (rightOpen) inspector.render(false);
     speechFeed.render();
     topRail.update({ leftOpen, rightOpen });
@@ -299,6 +309,10 @@ document.addEventListener('keydown', (e) => {
   }
   if (modalRoot.childElementCount > 0) return;
 
+  if (e.key === 'Escape' && atlas.open) return atlas.close();
+  if (e.code === 'KeyG' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) return atlas.toggle();
+  if (e.code === 'Space' && tag === 'button') return;
+  if (atlas.open && !['Space','Digit1','Digit2','Digit3','Digit4','Digit5'].includes(e.code)) return;
   if (e.code === 'Space') {
     e.preventDefault();
     sim.setPaused(!sim.paused);
@@ -311,6 +325,8 @@ document.addEventListener('keydown', (e) => {
     sim.setSpeed(5);
   } else if (e.key === '4') {
     sim.setSpeed(10);
+  } else if (e.key === '5') {
+    sim.setSpeed(25);
   } else if (e.key === 'p' || e.key === 'P') {
     openParamsModal({
       host: modalRoot,
@@ -347,8 +363,8 @@ document.addEventListener('keydown', (e) => {
 });
 
 // Autosave every 45 seconds
-setInterval(() => {
-  sim.saveToLocalStorage();
+setInterval(async () => {
+  if (!(await sim.saveToLocalStorage('auto')).ok) showToast('atlas.saved');
 }, 45000);
 
 // Initial render
@@ -356,6 +372,11 @@ refreshHud(true);
 
 window.__AGORA_DEBUG__ = {
   getSnapshot: () => ({
+    city: SITES[sim.index].name,
+    globalPopulation: sim.population,
+    atlas: atlas.open,
+    lab: sim.world.lab,
+    transfers: sim.events.length,
     lang: getLang(),
     theme: currentTheme,
     era: sim.era,
