@@ -66,6 +66,7 @@ export function createLlmBridge(onUpdate) {
   const queue = [];
   const callTimestamps = [];
   let inFlight = false;
+  let session = 0;
   let sentCount = 0;
   let fallbackCount = 0;
   let lastStatus = 'idle';
@@ -150,6 +151,7 @@ export function createLlmBridge(onUpdate) {
         params: {},
         rawText: r.thought.trim().slice(0, 320),
       };
+      sim.recordSpeech?.(c, { ...c.reflection, kind: 'thought' });
     }
 
     if (typeof r.coinedTerm === 'string' && r.coinedTerm.trim() && typeof r.coinedMeaning === 'string' && r.coinedMeaning.trim()) {
@@ -181,6 +183,7 @@ export function createLlmBridge(onUpdate) {
         key: null,
         params: {},
         rawText: text,
+        direct: job.taskType === 'user_chat',
         kind: job.taskType === 'plaza_debate' ? 'debate' : job.taskType === 'anomaly_analysis' ? 'anomaly' : 'social',
         custom: Boolean(customInq),
         expiresTick: sim.tick + 20,
@@ -297,6 +300,7 @@ export function createLlmBridge(onUpdate) {
     }
 
     inFlight = true;
+    const started = session;
     callTimestamps.push(Date.now());
     sentCount += 1;
     notify();
@@ -347,8 +351,9 @@ export function createLlmBridge(onUpdate) {
         body: JSON.stringify(payload),
       });
       const data = await res.json();
-      applyResult(sim, job, data, false);
+      if (started === session) applyResult(sim, job, data, false);
     } catch {
+      if (started !== session) return;
       fallbackCount += 1;
       lastStatus = 'fallback';
       lastReason = 'network_error';
@@ -416,6 +421,7 @@ export function createLlmBridge(onUpdate) {
   }
 
   return {
+    clearQueue() { session++; queue.length = 0; semanticCache.clear(); },
     getConfig: () => ({ ...config }),
     setConfig: (next) => {
       config = saveLlmConfig(next);

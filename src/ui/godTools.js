@@ -69,7 +69,7 @@ export function createGodTools({ sim, getSelectedCitizenId, getLensMode, onSelec
     type: 'range',
     className: 'fader',
     min: '24',
-    max: '60',
+    max: '128',
     step: '2',
     value: String(sim.popCap),
     onInput: (e) => {
@@ -280,13 +280,17 @@ export function createGodTools({ sim, getSelectedCitizenId, getLensMode, onSelec
     }
   }
 
-  function render() {
+  function updateStocks() {
     const sp = sim.world.stockpile;
     stockWood.textContent = `${t('resources.wood')} ${Math.floor(sp.wood || 0)}`;
     stockFood.textContent = `${t('resources.food')} ${Math.floor(sp.food || 0)}`;
     stockStone.textContent = `${t('resources.stone')} ${Math.floor(sp.stone || 0)}`;
     stockOre.textContent = `${t('resources.ore')} ${Math.floor(sp.ore || 0)}`;
 
+  }
+
+  function render() {
+    updateStocks();
     labelEl.textContent = t('god.label');
     promptText.textContent = t('god.promptBtn');
     spawnText.textContent = t('god.spawn');
@@ -312,5 +316,5 @@ export function createGodTools({ sim, getSelectedCitizenId, getLensMode, onSelec
   }
 
   render();
-  return { root, render, setShifted };
+  return { root, render, updateStocks, setShifted };
 }

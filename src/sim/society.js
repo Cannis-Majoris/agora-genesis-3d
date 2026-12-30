@@ -639,9 +639,11 @@ export function stepSociety(sim, dt) {
   soc.co2Ppm = Math.max(350, Math.min(850, Math.round((soc.co2Ppm + emissions * 0.55) * 10) / 10));
   const targetWarming = Math.max(0.4, ((soc.co2Ppm - 280) / 145) * 1.32 * p.carbonSensitivity);
   soc.warmingAnomaly = Math.round((soc.warmingAnomaly + (targetWarming - soc.warmingAnomaly) * 0.08) * 100) / 100;
+  const lab = sim.world.lab;
+  const resilience = lab ? Math.max(-5, Math.min(5, (lab.score - lab.initial) * 0.14)) : 0;
   soc.gridStability = Math.max(
     20,
-    Math.min(100, Math.round((96 - Math.max(0, (soc.warmingAnomaly - 2.2) * 12) - excessCompute * 0.55 + nSolar * 2 + nFusion * 5) * 10) / 10)
+    Math.min(100, Math.round((96 + resilience - Math.max(0, (soc.warmingAnomaly - 2.2) * 12) - excessCompute * 0.55 + nSolar * 2 + nFusion * 5) * 10) / 10)
   );
 
   // 3. Social Climate: Polarization & Unrest
