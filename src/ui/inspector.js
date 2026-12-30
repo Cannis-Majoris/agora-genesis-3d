@@ -179,6 +179,12 @@ export function createInspector({ sim, scene, onSelectCitizen, onClose, onToast,
         bodyEl.appendChild(
           el('div', { className: 'section-block' }, [
             el('div', { className: 'section-heading', text: t('lab.decisionTitle') }),
+            ...(c.intent ? [
+              createKvItem(t('life.goal'), t('life.'+c.intent.kind)),
+              createKvItem(t('life.choices'),String(c.intent.steps)),
+              createKvItem(t('life.trials'),String(c.lastDecision.trials ?? 0)),
+              createKvItem(t('life.strategy'),Number(c.lastDecision.preference ?? 0).toFixed(2)),
+            ] : []),
             createKvItem(t('atlas.bonus'), (c.lastDecision.learnedBonus || 0).toFixed(2)),
             ...c.lastDecision.scores.map((sc) =>
               el('div', { className: sc.action === c.lastDecision.chosen ? 'decision-row top' : 'decision-row' }, [

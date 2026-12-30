@@ -47,7 +47,7 @@ export function openSaveModal({ host, sim, onToast, onAfterChange, onClose }) {
         el('button', { type: 'button', className: 'btn btn-sm', text: t('common.close'), onClick: close }),
       ]),
       el('div', { className: 'modal-body' }, [
-        el('p', { className: 'muted', style: 'margin:0;font-size:11px;', text: t('save.desc') }),
+        el('p', { className: 'muted', style: 'margin:0;font-size:11px;', text: t(sim.clock.server ? 'life.hosted' : 'life.details') }),
         el('div', { className: 'section-block' }, [
           el('div', { className: 'row-actions' }, [
             el('button', {
@@ -133,5 +133,11 @@ export function openSaveModal({ host, sim, onToast, onAfterChange, onClose }) {
   }
   document.addEventListener('keydown', onKey);
   clear(host);
+  if (sim.clock.server) {
+    for (const id of ['btn-load-local','btn-load-autosave','btn-import-json','btn-reset-world']) {
+      overlay.querySelector('#'+id).remove();
+    }
+    overlay.querySelector('.modal-body').append(el('a',{className:'btn',href:'?world=local',text:t('life.local')}));
+  }
   host.appendChild(overlay);
 }

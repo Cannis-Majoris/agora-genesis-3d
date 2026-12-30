@@ -25,6 +25,14 @@ async function run() {
   // Ensure no env keys leak during fallback test
   delete process.env.AI_GATEWAY_API_KEY;
   delete process.env.LLM_API_KEY;
+  delete process.env.VERCEL_OIDC_TOKEN;
+  delete process.env.VITE_ALLOW_EXTERNAL_AI;
+  {
+    const res = createMockRes();
+    await handler({ method:'POST', headers:{'x-vercel-oidc-token':'dummy-oidc-test-token'},
+      body:{lang:'fr',taskType:'user_chat',citizen:{name:'Aline'}} },res);
+    assert.equal(res.getJson().reason,'external_ai_disabled');
+  }
 
   // 1. GET rejected with 405
   {
@@ -212,7 +220,7 @@ async function run() {
     assert.equal(json.mode, 'fallback');
   }
 
-  console.log('api/think.js tests PASSED (18/18 assertions).');
+  console.log('api/think.js tests PASSED (including external AI opt-in).');
 }
 
 run().catch((err) => {

@@ -1,3 +1,4 @@
+import { preference, reconsider } from './intentions.js';
 import {
   addMemory,
   grantSkill,
@@ -97,7 +98,7 @@ export function evaluateTaskUtilities(sim, c) {
 
   const push = (score, task) => {
     if (sim.tick < c.blockedUntil && task.ref && task.ref === c.blockedRef) return;
-    candidates.push({ score: Math.round((score + experienceBonus(sim, c, task.action) + sim.rng.range(0, 7)) * 10) / 10, task });
+    candidates.push({ score: Math.round((score + preference(sim,c,task.action) + experienceBonus(sim, c, task.action) + sim.rng.range(0, 7)) * 10) / 10, task });
   };
 
   // 1. Rest in Apartment / Hospital / Shelter (respecting 24/7 chronotype)
@@ -517,6 +518,7 @@ export function evaluateTaskUtilities(sim, c) {
 }
 
 export function chooseNextTask(sim, c) {
+  if (sim.autonomous) reconsider(sim,c);
   const ranked = evaluateTaskUtilities(sim, c);
   // Try alternatives only when the agent is safe and they are competitive.
   const options = ranked.slice(1, 3).filter(item => item.score >= ranked[0].score - 18);
@@ -534,6 +536,11 @@ export function chooseNextTask(sim, c) {
       score: Math.round(item.score),
     })),
   };
+
+  if (sim.autonomous) {
+    c.lastDecision.preference = preference(sim,c,chosen.action);
+    c.lastDecision.trials = c.strategies?.[c.intent.kind]?.[chosen.action]?.count || 0;
+  }
 
   if (chosen.pullFromStockpile) {
     const needed = chosen.pullFromStockpile;

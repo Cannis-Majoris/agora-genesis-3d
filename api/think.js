@@ -312,11 +312,12 @@ export default async function handler(req, res) {
   if (resolved.error) {
     return sendJson(res, 400, { ok: false, error: resolved.error });
   }
-  if (!resolved.apiKey) {
+  // The host may inject gateway credentials without an operator opting in.
+  if (!resolved.apiKey || process.env.VITE_ALLOW_EXTERNAL_AI !== '1') {
     return sendJson(res, 200, {
       ok: true,
       mode: 'fallback',
-      reason: resolved.fallbackReason || 'no_api_key_configured',
+      reason: resolved.apiKey ? 'external_ai_disabled' : resolved.fallbackReason || 'no_api_key_configured',
       provider: 'local',
       result: null,
     });

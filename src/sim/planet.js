@@ -14,9 +14,9 @@ export const SITES = [
   { name: 'Aster', lat: -44, lon: -154, preset: 'algorithmic_dystopia' },
 ];
 
-export function foundCity(seed, index) {
+export function foundCity(seed, index, autonomous = false) {
   const site = SITES[index];
-  const city = new Simulation(seed + index * 15485863, 48);
+  const city = new Simulation(seed + index * 15485863, 48, autonomous);
   city.popCap = 96;
   city.world.latitude = site.lat;
   city.world.dayProgress = (1.28 + (site.lon - SITES[0].lon) / 360) % 1;
@@ -78,6 +78,8 @@ export function createPlanet(seed = 20261228) {
   let cities, index, events;
   const current = () => cities[index];
   const planet = {
+    replaying: false,
+    refresh() { notify('sync'); },
     get cities() { return cities; },
     get index() { return index; },
     get events() { return events; },
@@ -85,7 +87,7 @@ export function createPlanet(seed = 20261228) {
     llm: bridge,
     onChange(fn) { listeners.add(fn); return () => listeners.delete(fn); },
     reset(nextSeed = seed) {
-      install(SITES.map((_, i) => foundCity(nextSeed, i)), 0, [], 'reset');
+      install(SITES.map((_, i) => foundCity(nextSeed, i, true)), 0, [], 'reset');
     },
     visit(i) {
       if (!Number.isInteger(i) || !cities[i] || i === index) return;
@@ -103,7 +105,7 @@ export function createPlanet(seed = 20261228) {
     serialize() {
       return JSON.stringify({ version: 5, index, events, cities: cities.map(c => c.snapshot()) });
     },
-    deserialize(raw) {
+    deserialize(raw, reason = 'load') {
       const data = JSON.parse(raw);
       const legacy = data.version !== 5;
       if (!legacy && (!Array.isArray(data.cities) || data.cities.length !== SITES.length ||
@@ -111,7 +113,7 @@ export function createPlanet(seed = 20261228) {
           !Array.isArray(data.events) || !data.events.every(e => [e?.from, e?.to].every(n => Number.isInteger(n) && SITES[n])))) throw Error('Invalid planet');
       const saved = legacy ? [data] : data.cities;
       const next = SITES.map((site, i) => {
-        const city = foundCity(saved[0].seed || seed, i);
+        const city = foundCity(saved[0].seed || seed, i, true);
         if (saved[i]) city.deserialize(JSON.stringify(saved[i]));
         else {
           city.tick = saved[0].tick || 0;
@@ -132,7 +134,7 @@ export function createPlanet(seed = 20261228) {
         c.speed = next[0].speed;
         c.paused = next[0].paused;
       }
-      install(next, legacy ? 0 : data.index, legacy ? [] : data.events.slice(0,36), 'load');
+      install(next, reason === 'sync' ? index : legacy ? 0 : data.index, legacy ? [] : data.events.slice(0,36), reason);
     },
     async saveToLocalStorage(slot = 'latest') {
       try {
@@ -158,12 +160,12 @@ export function createPlanet(seed = 20261228) {
     cities.forEach(city => {
       // Only the foreground city may spend the user's LLM budget.
       city.llm = {
-        enqueue: (...args) => city === current() && bridge.enqueue(...args),
-        pump: () => { if (city === current()) bridge.pump(city); },
+        enqueue: (...args) => !planet.limitTick && !planet.replaying && city === current() && bridge.enqueue(...args),
+        pump: () => { if (!planet.limitTick && !planet.replaying && city === current()) bridge.pump(city); },
       };
-      city.onChange(reason => { if (city === current()) notify(reason); });
+      city.onChange(reason => { if (!planet.replaying && city === current()) notify(reason); });
       for (const hook of ['onToast', 'onAudioChime', 'onSpeech']) {
-        city[hook] = (...args) => { if (city === current()) planet[hook]?.(...args); };
+        city[hook] = (...args) => { if (!planet.replaying && city === current()) planet[hook]?.(...args); };
       }
     });
     notify(reason);
@@ -179,18 +181,22 @@ export function createPlanet(seed = 20261228) {
 }
 
 // A full planetary snapshot can exceed the synchronous localStorage quota.
-function storePlanet(slot, value) {
+export function openStorage() {
   return new Promise((resolve, reject) => {
     const open = indexedDB.open('agora-planet', 1);
     open.onupgradeneeded = () => open.result.createObjectStore('snapshots');
     open.onerror = open.onblocked = () => reject(new Error("Cannot open storage"));
-    open.onsuccess = () => {
-      const db = open.result;
+    open.onsuccess = () => resolve(open.result);
+  });
+}
+
+export async function storePlanet(slot, value) {
+  const db = await openStorage();
+  return new Promise((resolve,reject) => {
       const tx = db.transaction('snapshots', value === undefined ? 'readonly' : 'readwrite');
       const store = tx.objectStore('snapshots');
       const op = value === undefined ? store.get(slot) : store.put(value, slot);
       tx.oncomplete = () => { db.close(); resolve(op.result); };
       tx.onabort = () => { db.close(); reject(tx.error); };
-    };
   });
 }

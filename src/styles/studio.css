@@ -188,3 +188,21 @@ body:has(.drawer-right:not(.collapsed)) .god-bar { max-width:calc(100vw - var(--
 }
 
 .modal-panel .tab-bar { flex-wrap:wrap; height:auto; }
+
+.life-replay {
+  background:var(--surface);
+  color:var(--text);
+  border:1px solid var(--border);
+  padding:24px;
+  max-width:min(420px,90vw);
+  font:14px/1.5 var(--font-sans);
+}
+.life-replay::backdrop { background:rgba(12,12,10,.85); }
+.life-replay progress { width:100%; accent-color:var(--accent); }
+.life-replay a { margin-left:8px; }
+.top-rail .life-link { text-decoration:none; color:var(--accent); }
+.life-clock { font:11px var(--font-mono); color:var(--muted); }
+.observing .god-bar, .observing .inline-prompt-bar,
+.observing #inspector-tab-talk, .observing #btn-open-prompt,
+.observing #btn-world-params, .observing #btn-save-modal,
+.observing .top-rail .seg-group { display:none !important; }

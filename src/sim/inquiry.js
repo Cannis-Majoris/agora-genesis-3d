@@ -629,7 +629,7 @@ export function injectCustomPrompt(sim, { prompt, title = '', domain = 'auto', c
       key: `sim.customChannelSpeech.${resolvedChannel}`,
       params: { name: initiator.givenName, topic: customTitle },
     });
-    if (mobilized < maxMobilize && (c.needs?.energy ?? 50) >= 15) {
+    if (!sim.autonomous && mobilized < maxMobilize && (c.needs?.energy ?? 50) >= 15) {
       c.currentAction = 'solve_inquiry';
       c.targetX = tgt.x + (sim.rng?.range(-1.8, 1.8) || 0);
       c.targetZ = tgt.z + (sim.rng?.range(-1.8, 1.8) || 0);
@@ -1139,6 +1139,9 @@ export function stepInquiryEngine(sim) {
     }
   }
 
+  // In living cities residents decide when to raise questions and whether
+  // to interrupt their rest. Retain the old protocol for published studies.
+  if (sim.autonomous) return;
   const open = getOpenInquiries(sim);
   if (open.length < 2) {
     const sorted = [...living].sort((a, b) => (b.iq || 130) + (b.traits?.curiosity || 0.5) * 40 - ((a.iq || 130) + (a.traits?.curiosity || 0.5) * 40));
