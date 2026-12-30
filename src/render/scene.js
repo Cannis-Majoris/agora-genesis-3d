@@ -1,3 +1,4 @@
+import { spokenText } from './voices.js';
 import { createDistrict, addFacade } from './district.js';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
@@ -22,7 +23,7 @@ import {
 } from './models.js';
 import { translateRichEntry } from '../i18n/index.js';
 
-const MAX_CITIZENS = 64;
+const MAX_CITIZENS = 128;
 const MAX_WARM_LIGHTS = 6;
 const MAX_SPEECH_MARKERS = 6;
 const MAX_SMOKE = 48;
@@ -247,7 +248,7 @@ export class AgoraScene {
     }
   }
 
-  buildTerrain() {
+  terrainGeometry() {
     const segs = 160;
     const geo = new THREE.PlaneGeometry(WORLD_SIZE, WORLD_SIZE, segs, segs);
     geo.rotateX(-Math.PI / 2);
@@ -255,8 +256,9 @@ export class AgoraScene {
     const pos = geo.attributes.position;
     const colors = new Float32Array(pos.count * 3);
     const c = new THREE.Color();
-    const cGrass = new THREE.Color(WORLD_PALETTE.terrainGrass);
-    const cMeadow = new THREE.Color(WORLD_PALETTE.terrainMeadow);
+    const latitude = Math.abs(this.sim.world.latitude ?? 38);
+    const cGrass = new THREE.Color(latitude <= 15 ? 0x6a925a : latitude < 25 ? 0xb4a56e : latitude > 55 ? 0x7f9181 : WORLD_PALETTE.terrainGrass);
+    const cMeadow = new THREE.Color(latitude < 25 ? 0xa2ac68 : WORLD_PALETTE.terrainMeadow);
     const cFertile = new THREE.Color(WORLD_PALETTE.terrainFertile);
     const cOchre = new THREE.Color(WORLD_PALETTE.terrainOchre);
     const cRock = new THREE.Color(WORLD_PALETTE.terrainRock);
@@ -295,6 +297,11 @@ export class AgoraScene {
     geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
     geo.computeVertexNormals();
 
+    return geo;
+  }
+
+  buildTerrain() {
+    const geo = this.terrainGeometry();
     this.terrainMat = new THREE.MeshStandardMaterial({
       vertexColors: true,
       color: 0xffffff,
@@ -540,16 +547,27 @@ export class AgoraScene {
   }
 
   buildCitizenMeshes() {
+    this.poses = new WeakMap();
     const profile = [
-      new THREE.Vector2(0.25, 0.0),
-      new THREE.Vector2(0.26, 0.14),
-      new THREE.Vector2(0.21, 0.42),
-      new THREE.Vector2(0.18, 0.68),
-      new THREE.Vector2(0.22, 0.78),
-      new THREE.Vector2(0.12, 0.84),
-      new THREE.Vector2(0.0, 0.85),
+      new THREE.Vector2(0, 0.39), new THREE.Vector2(0.145, 0.40),
+      new THREE.Vector2(0.13, 0.56), new THREE.Vector2(0.165, 0.72),
+      new THREE.Vector2(0.145, 0.78), new THREE.Vector2(0.082, 0.84),
+      new THREE.Vector2(0.07, 0.89), new THREE.Vector2(0, 0.89),
     ];
-    const bodyGeo = new THREE.LatheGeometry(profile, 16);
+    const bodyGeo = new THREE.LatheGeometry(profile, 14);
+    bodyGeo.scale(1,1,0.78);
+    const trousers = new THREE.MeshStandardMaterial({ color:0x393631, roughness:0.87 });
+    const legGeo = new THREE.CapsuleGeometry(0.064,0.34,4,8);
+    legGeo.translate(0,-0.17,0);
+    this.legs = new THREE.InstancedMesh(legGeo, trousers, MAX_CITIZENS*2);
+    this.legs.castShadow = true;
+    this.legs.frustumCulled = false;
+    this.scene.add(this.legs);
+    const hairGeo = new THREE.SphereGeometry(0.147,12,8,0,Math.PI*2,0,1.26);
+    hairGeo.translate(0,0.995,-0.014);
+    this.hair = new THREE.InstancedMesh(hairGeo,new THREE.MeshStandardMaterial(),MAX_CITIZENS);
+    this.hair.frustumCulled = false;
+    this.scene.add(this.hair);
     const bodyMat = new THREE.MeshStandardMaterial({ roughness: 0.7, metalness: 0.08 });
     this.citizenBodies = new THREE.InstancedMesh(bodyGeo, bodyMat, MAX_CITIZENS);
     this.citizenBodies.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -558,7 +576,7 @@ export class AgoraScene {
     this.citizenBodies.frustumCulled = false;
     this.scene.add(this.citizenBodies);
 
-    const mantleGeo = new THREE.CylinderGeometry(0.14, 0.25, 0.18, 14);
+    const mantleGeo = new THREE.CylinderGeometry(0.11, 0.177, 0.12, 14);
     mantleGeo.translate(0, 0.74, 0);
     const mantleMat = new THREE.MeshStandardMaterial({ roughness: 0.78, metalness: 0.06 });
     this.citizenMantles = new THREE.InstancedMesh(mantleGeo, mantleMat, MAX_CITIZENS);
@@ -569,7 +587,7 @@ export class AgoraScene {
 
     const headGeo = new THREE.SphereGeometry(0.14, 14, 12);
     headGeo.translate(0, 0.99, 0);
-    const headMat = new THREE.MeshStandardMaterial({ color: WORLD_PALETTE.citizenSkin, roughness: 0.62 });
+    const headMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.62 });
     this.citizenHeads = new THREE.InstancedMesh(headGeo, headMat, MAX_CITIZENS);
     this.citizenHeads.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.citizenHeads.castShadow = true;
@@ -577,7 +595,7 @@ export class AgoraScene {
     this.scene.add(this.citizenHeads);
 
     // Articulated arms (swinging during walk, gesturing on debate/build/experiment)
-    const armGeo = new THREE.BoxGeometry(0.085, 0.34, 0.085);
+    const armGeo = new THREE.CapsuleGeometry(0.05, 0.28, 4, 8);
     armGeo.translate(0, -0.14, 0);
     const armMat = new THREE.MeshStandardMaterial({ roughness: 0.74, metalness: 0.06 });
     this.citizenLeftArms = new THREE.InstancedMesh(armGeo, armMat, MAX_CITIZENS);
@@ -854,6 +872,41 @@ export class AgoraScene {
     return group;
   }
 
+  // Interpolate the fixed-step simulation without mutating decision state.
+  displayPose(c) {
+    const pose = this.poses.get(c);
+    if (!pose || this.sim.paused || this.reducedMotion || this.sim.speed > 5) return c;
+    const t = Math.min(1,this.simAccumulator / 0.25);
+    for (const k of ['x','y','z','walkPhase']) pose.view[k] = THREE.MathUtils.lerp(pose[k], c[k], t);
+    return pose.view;
+  }
+
+  refreshTerrain() {
+    this.terrainMesh.geometry.dispose();
+    this.terrainMesh.geometry = this.terrainGeometry();
+    const path = this.footpathMesh.geometry;
+    const pos = path.attributes.position;
+    for (let i=0; i<pos.count; i++) {
+      pos.setY(i, getElevation(pos.getX(i), pos.getZ(i), this.sim.seed) + 0.035);
+    }
+    pos.needsUpdate = true;
+    path.computeVertexNormals();
+    path.computeBoundingSphere();
+    this.footpathTimer = 2;
+    for (const point of this.fireflySeeds) point.y = getElevation(point.x,point.z,this.sim.seed) + 1;
+    this.rotatingParts.length = 0;
+    for (const map of [this.buildingMeshes, this.monolithMeshes]) {
+      for (const obj of map.values()) {
+        obj.removeFromParent();
+        obj.traverse(child => {
+          child.geometry?.dispose();
+          if (child.isInstancedMesh) child.dispose();
+        });
+      }
+      map.clear();
+    }
+  }
+
   syncWorldVisuals(dt) {
     const sim = this.sim;
     const motionMult = this.reducedMotion ? 0.15 : 1.0;
@@ -886,8 +939,19 @@ export class AgoraScene {
     const weatherDim = isStorm ? 0.56 : isRain ? 0.76 : 1.0;
 
     if (this.district?.world !== sim.world) {
+      if (this.district) this.refreshTerrain();
       this.district?.dispose();
       this.district = createDistrict(this.scene, sim.world);
+      const latitude = Math.abs(sim.world.latitude ?? 38);
+      this.waterMat.color.setHex(latitude < 25 ? 0x327e78 : latitude > 55 ? 0x587584 : 0x426e69);
+      this.terrainMat.color.setHex(0xffffff);
+      this.matLeaf2.color.setHex(WORLD_PALETTE.foliageMid);
+      for (const [j,mesh] of [this.resMeshes.woodTier1,this.resMeshes.woodTier2,this.resMeshes.woodTier3].entries()) {
+        mesh.geometry.dispose();
+        mesh.geometry = latitude <= 35
+          ? new THREE.IcosahedronGeometry([0.87,0.73,0.49][j],1)
+          : new THREE.ConeGeometry([0.84,0.64,0.42][j],[1.25,1.12,0.92][j],10);
+      }
       this.wetness = isStorm || isRain ? 1 : 0;
     }
     const power = THREE.MathUtils.clamp((sim.society?.gridStability ?? 100) / 100, 0, 1);
@@ -1287,12 +1351,13 @@ export class AgoraScene {
     let speakerPos = null;
     const speakerId = sim.culture?.speakerId;
 
-    for (const c of sim.citizens) {
+    for (const source of sim.citizens) {
+      const c = this.displayPose(source);
       if (!c.alive || cIdx >= MAX_CITIZENS) continue;
       this.citizenIndexMap.push(c.id);
 
       const isMoving = Math.hypot(c.vx, c.vz) > 0.2;
-      const bob = isMoving ? Math.abs(Math.sin(c.walkPhase)) * 0.065 : 0;
+      const bob = isMoving ? Math.abs(Math.cos(c.walkPhase)) * 0.026 : 0;
       const ageScale = c.age < 14 ? 0.72 : 1.0;
 
       this.tempObj.position.set(c.x, c.y + bob, c.z);
@@ -1304,6 +1369,10 @@ export class AgoraScene {
       this.citizenMantles.setMatrixAt(cIdx, this.tempObj.matrix);
       this.citizenHeads.setMatrixAt(cIdx, this.tempObj.matrix);
 
+      const identity = Number(c.id.split('_').pop()) || cIdx;
+      this.citizenHeads.setColorAt(cIdx,this.tempColor.setHex([0x975838,0xdfa882,0xc08660,0xf2c5a1,0x71442d][identity % 5]));
+      this.hair.setMatrixAt(cIdx,this.tempObj.matrix);
+      this.hair.setColorAt(cIdx,this.tempColor.setHex(c.age > 64 ? 0xbfb8ab : [0x271e18,0x533527,0xa27140,0x181615][identity % 4]));
       // Faction crest scales slightly up in epistemic lens
       const pipScale = this.lensMode === 'epistemic'
         ? ageScale * (0.9 + (c.epistemic.simulationSuspicion / 100) * 1.45)
@@ -1322,7 +1391,17 @@ export class AgoraScene {
       ].includes(c.currentAction);
       const swingL = isMoving ? Math.sin(c.walkPhase) * 0.58 : isGesturing ? -0.95 + Math.sin(sim.simTime * 5 + cIdx) * 0.28 : 0.08;
       const swingR = isMoving ? -Math.sin(c.walkPhase) * 0.58 : isGesturing ? -1.1 - Math.sin(sim.simTime * 5 + cIdx) * 0.28 : 0.08;
-      const armOffset = 0.24 * ageScale;
+      for (let k=0;k<2;k++) {
+        const side = k === 0 ? 1 : -1;
+        const stride = isMoving ? -Math.sin(c.walkPhase)*0.46*side : 0;
+        this.tempObj.position.set(c.x + side*cosH*0.079*ageScale, c.y + (0.41+bob)*ageScale,
+          c.z - side*sinH*0.079*ageScale);
+        this.tempObj.rotation.set(stride,c.heading,side*0.025,'YXZ');
+        this.tempObj.scale.setScalar(ageScale);
+        this.tempObj.updateMatrix();
+        this.legs.setMatrixAt(cIdx*2+k,this.tempObj.matrix);
+      }
+      const armOffset = 0.19 * ageScale;
       const armY = c.y + bob + 0.68 * ageScale;
 
       this.tempObj.scale.setScalar(ageScale);
@@ -1336,6 +1415,7 @@ export class AgoraScene {
       this.tempObj.updateMatrix();
       this.citizenRightArms.setMatrixAt(cIdx, this.tempObj.matrix);
 
+      this.tempObj.rotation.order = 'XYZ';
       // Carried cargo crate
       if (c.carriedItem) {
         this.tempObj.position.set(c.x + sinH * 0.26 * ageScale, c.y + bob + 0.48 * ageScale, c.z + cosH * 0.26 * ageScale);
@@ -1381,6 +1461,8 @@ export class AgoraScene {
       cIdx += 1;
     }
 
+    this.hair.count = cIdx;
+    this.legs.count = cIdx * 2;
     this.citizenBodies.count = cIdx;
     this.citizenMantles.count = cIdx;
     this.citizenHeads.count = cIdx;
@@ -1390,7 +1472,7 @@ export class AgoraScene {
     this.citizenPips.count = cIdx;
     this.citizenShadows.count = cIdx;
     for (const m of [
-      this.citizenBodies,
+      this.citizenBodies, this.hair, this.legs,
       this.citizenMantles,
       this.citizenHeads,
       this.citizenLeftArms,
@@ -1444,7 +1526,8 @@ export class AgoraScene {
     } else if (this.followCitizenId) {
       const targetC = sim.citizens.find((item) => item.id === this.followCitizenId && item.alive);
       if (targetC) {
-        const desired = this.tempVec.set(targetC.x, targetC.y + 0.85, targetC.z);
+        const pose = this.displayPose(targetC);
+        const desired = this.tempVec.set(pose.x, pose.y + 0.85, pose.z);
         const delta = desired.clone().sub(this.controls.target).multiplyScalar(Math.min(1, dt * 4.5));
         this.controls.target.add(delta);
         this.camera.position.add(delta);
@@ -1481,7 +1564,7 @@ export class AgoraScene {
       el.style.top = `${sy}px`;
       el.dataset.kind = c.speech.kind || 'social';
       el.dataset.custom = c.speech.custom ? 'true' : 'false';
-      const bodyTxt = c.speech.rawText || translateRichEntry(c.speech);
+      const bodyTxt = spokenText(c.speech);
       const speaker = c.givenName || '';
       const txt = speaker && !bodyTxt.startsWith(speaker) ? `${speaker}: ${bodyTxt}` : bodyTxt;
       el.textContent = txt.length > 74 ? `${txt.slice(0, 71)}...` : txt;
@@ -1613,7 +1696,7 @@ export class AgoraScene {
 
   handlePointerUp = (e) => {
     const moveDist = Math.hypot(e.clientX - this.pointerDownPos.x, e.clientY - this.pointerDownPos.y);
-    if (moveDist > 6) return;
+    if (this.atlasFrame || moveDist > 6) return;
     this.pickAtClientPos(e.clientX, e.clientY);
   };
 
@@ -1679,7 +1762,8 @@ export class AgoraScene {
     const c = this.sim.citizens.find((item) => item.id === id && item.alive);
     if (!c) return null;
     const rect = this.canvas.getBoundingClientRect();
-    const v = new THREE.Vector3(c.x, c.y + 0.55, c.z).project(this.camera);
+    const pose = this.displayPose(c);
+    const v = new THREE.Vector3(pose.x, pose.y + 0.62, pose.z).project(this.camera);
     if (v.z > 1) return null;
     return {
       id: c.id,
@@ -1717,6 +1801,13 @@ export class AgoraScene {
         this.simAccumulator += dt * this.sim.speed;
         let steps = 0;
         while (this.simAccumulator >= 0.25 && steps < 12) {
+          if (!this.atlasFrame && this.sim.speed <= 5 && !this.reducedMotion) {
+            for (const c of this.sim.citizens) {
+              if (!this.poses.has(c)) this.poses.set(c,{view:Object.create(c)});
+              const pose = this.poses.get(c);
+              pose.x = c.x; pose.z = c.z; pose.y = c.y; pose.walkPhase = c.walkPhase;
+            }
+          }
           this.sim.step();
           this.simAccumulator -= 0.25;
           steps += 1;
@@ -1726,6 +1817,10 @@ export class AgoraScene {
         }
       }
 
+      if (this.atlasFrame) {
+        this.atlasFrame(dt);
+        return;
+      }
       this.controls.update();
       this.syncWorldVisuals(dt);
       this.renderer.render(this.scene, this.camera);

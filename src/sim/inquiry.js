@@ -406,7 +406,7 @@ export function evolveCitizen(sim, c, xpGain, domain = null) {
   const cogMult = sim.worldParams?.cognitiveMultiplier ?? 1.55;
   const fiscalDrag = 1 - Math.min(0.25, (sim.society?.fiscalStress || 0) * 0.25);
   const curiosityBoost = 0.72 + (c.traits?.curiosity ?? 0.5) * 0.5;
-  const delta = Math.max(0.4, xpGain * (0.62 + cogMult * 0.2) * curiosityBoost * fiscalDrag);
+  const delta = Math.max(0.4, xpGain * (sim.worldParams?.learningRate ?? 1) * (0.62 + cogMult * 0.2) * curiosityBoost * fiscalDrag);
 
   c.learningXp = Math.round(((c.learningXp || 0) + delta) * 10) / 10;
   c.lastPracticeTick = sim.tick || 0;

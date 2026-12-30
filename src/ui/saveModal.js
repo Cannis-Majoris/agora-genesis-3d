@@ -2,6 +2,16 @@ import { el, clear } from './dom.js';
 import { t } from '../i18n/index.js';
 
 export function openSaveModal({ host, sim, onToast, onAfterChange, onClose }) {
+  async function restore(slot) {
+    const res = await sim.loadFromLocalStorage(slot);
+    if (res.ok) {
+      onToast('save.loadedOk');
+      onAfterChange?.();
+      close();
+    } else {
+      onToast(res.reason === 'missing' ? 'save.loadMissing' : 'save.importError');
+    }
+  }
   const fileInput = el('input', {
     id: 'save-file-input',
     type: 'file',
@@ -45,8 +55,8 @@ export function openSaveModal({ host, sim, onToast, onAfterChange, onClose }) {
               type: 'button',
               className: 'btn btn-sm btn-accent',
               text: t('save.localSave'),
-              onClick: () => {
-                const res = sim.saveToLocalStorage();
+              onClick: async () => {
+                const res = await sim.saveToLocalStorage();
                 onToast(res.ok ? 'save.savedOk' : 'save.storageError');
               },
             }),
@@ -55,16 +65,14 @@ export function openSaveModal({ host, sim, onToast, onAfterChange, onClose }) {
               type: 'button',
               className: 'btn btn-sm',
               text: t('save.localLoad'),
-              onClick: () => {
-                const res = sim.loadFromLocalStorage();
-                if (res.ok) {
-                  onToast('save.loadedOk');
-                  if (onAfterChange) onAfterChange();
-                  close();
-                } else {
-                  onToast(res.reason === 'missing' ? 'save.loadMissing' : 'save.importError');
-                }
-              },
+              onClick: () => restore('latest'),
+            }),
+            el('button', {
+              id: 'btn-load-autosave',
+              type: 'button',
+              className: 'btn btn-sm',
+              text: t('save.loadAuto'),
+              onClick: () => restore('auto'),
             }),
           ]),
           el('div', { className: 'row-actions' }, [

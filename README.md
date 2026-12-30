@@ -5,6 +5,15 @@ Interactive 3D real-time emergent AI civilization simulator built with **Vite + 
 - **Live Public App:** https://agora-genesis.vercel.app
 - **Source Repository:** https://github.com/Cannis-Majoris/agora-genesis-3d
 
+## Planetary lab
+
+- Select **Planet** (**Planète**, shortcut **G**) and pick a city to inspect or enter it. All six cities continue to evolve while you explore. The initial population is 288, with 48 residents per city. The default local birth cap is 96, adjustable up to 128. Speed controls and pause apply to the entire planet. The 25× setting is a target that depends on the device.
+- In the live feed, enable **Voice** (**Voix**) or use the listen button on a resident's profile. The **≡** menu filters thoughts and dialogue by speaker and lets you test a voice, volume and rate. Voice output starts on user interaction. Speech synthesis uses browser voices in the interface language. Local voices are selected by default. Allowing online voices can send spoken text to the device's speech provider. Captions and replay remain available. At high simulation speeds, the live queue drops stale lines and prioritizes direct replies. Thoughts are simulated reflections.
+- Use **P** → **Planet** in a city to tune learning speed, outcome memory, exploration, reflection, prototyping, trade, research sharing and births. Residents learn bounded action scores from the outcomes of their own activities in wet and dry weather. They may explore other high-scoring choices when basic needs are met. This updates local decision-making rather than training a language model. Only the active city can enqueue external LLM requests. Choose **LOCAL** for repeatable experiments without the remote model.
+- Each city tests solar, wind and storage allocations against hourly demand over 48 simulated hours. The first day warms up the battery. A design must outperform the current plan in a trial and a second validation scenario. The atlas compares the adopted plan and a fixed 10/1/1 baseline under the same conditions. Season, weather, population and computing load affect the comparison. Gains affect grid stability by up to five points. Cities can trade resources, share discoveries and re-test imported designs every 48 ticks.
+- This is a fictional planet with six separate urban simulations. The globe, climate, time scale and energy challenge are simplified models. They have not been calibrated for real-world forecasts.
+- Manual and automatic saves use separate IndexedDB slots on the same origin. Export JSON to move between deployments. Version 5 contains the whole planet. Legacy single-city saves (v1–4) become Agora, with five newly initialized cities.
+
 ## Honest Cognitive Scope
 Citizens do **not** have real consciousness. Cognition is modeled explicitly through:
 - Utility-based state machines, multi-step planning, and 24/7 chronotype scheduling (`early`, `day`, `night`)
@@ -23,6 +32,8 @@ npm run build
 npm run audit
 npm run test:api
 node scripts/test-sim-soak.mjs
+node scripts/test-planet.mjs
+node scripts/test-district.mjs
 npm run test:counterfactuals
 ```
 

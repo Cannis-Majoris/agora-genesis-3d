@@ -340,6 +340,8 @@ export function createCitizen({
         ? Math.min(45, Math.round((parents[0].epistemic.worldUnderstanding + parents[1].epistemic.worldUnderstanding) * 0.35))
         : rng.int(16, 32),
       anomalyCount: 0,
+      falsePositives: 0,
+      verifiedChangepoints: 0,
       simulationSuspicion: susp,
       faction: 'none',
       witnessedAnomalies: [],

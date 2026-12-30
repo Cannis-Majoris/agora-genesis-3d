@@ -48,28 +48,21 @@ export function computeSteeredStep(sim, c, dt) {
   let steerZ = goalZ;
   const mySide = c.x - getRiverCenterX(c.z);
   const goalSide = goalX - getRiverCenterX(goalZ);
-  const myInRiver = Math.abs(mySide) < getRiverHalfWidth(c.z) + 0.6;
-  if (Math.sign(mySide) !== Math.sign(goalSide) && !isOnBridge(sim, c.x, c.z)) {
-    const bridges = getActiveBridges(sim);
-    let bestBridge = bridges[0];
-    let bestCost = Infinity;
-    for (let i = 0; i < bridges.length; i += 1) {
-      const br = bridges[i];
-      const cost = Math.hypot(c.x - br.x, c.z - br.z) + Math.hypot(goalX - br.x, goalZ - br.z);
-      if (cost < bestCost) {
-        bestCost = cost;
-        bestBridge = br;
-      }
-    }
-    if (Math.abs(c.z - bestBridge.z) > 1.05 || myInRiver) {
-      const entryOffset = mySide >= 0 ? bestBridge.span - 0.8 : -(bestBridge.span - 0.8);
-      if (Math.abs(c.z - bestBridge.z) > 1.2) {
-        steerX = bestBridge.x + entryOffset;
-        steerZ = bestBridge.z;
-      } else {
-        steerX = bestBridge.x - entryOffset;
-        steerZ = bestBridge.z;
-      }
+  // Latch the crossing until the far abutment. Switching back to a
+  // diagonal goal mid-span used to trap travellers against the riverbank.
+  if (!c.crossing && Math.sign(mySide) !== Math.sign(goalSide)) {
+    const cost = br => Math.hypot(c.x-br.x, c.z-br.z) + Math.hypot(goalX-br.x, goalZ-br.z);
+    const bridge = getActiveBridges(sim).sort((a,b) => cost(a)-cost(b))[0];
+    c.crossing = { ...bridge, side: Math.sign(goalSide) || 1, entered:false };
+  }
+  const br = c.crossing;
+  if (br) {
+    const offset = br.side * (br.span - 0.6);
+    if ((c.x - br.x) * br.side >= br.span - 1.05) c.crossing = null;
+    else {
+      if (Math.abs(c.z-br.z) < 0.65 && Math.abs(c.x-br.x) <= br.span + 0.8) br.entered = true;
+      steerX = br.x + (br.entered ? offset : -offset);
+      steerZ = br.z;
     }
   }
 
@@ -87,6 +80,7 @@ export function computeSteeredStep(sim, c, dt) {
     if (!o.alive || o.id === c.id) continue;
     const ox = c.x - o.x;
     const oz = c.z - o.z;
+    if (Math.abs(ox) >= 1.15 || Math.abs(oz) >= 1.15) continue;
     const od = Math.hypot(ox, oz);
     if (od > 0.001 && od < 1.15) {
       const weight = (1.15 - od) * 0.65;
@@ -101,7 +95,7 @@ export function computeSteeredStep(sim, c, dt) {
   for (let i = 0; i < sim.buildings.length; i += 1) {
     const b = sim.buildings[i];
     if (b.stage !== 'complete' || b.id === c.targetRef) continue;
-    if (b.type === 'road' || b.type === 'plaza' || b.type === 'farm' || b.type === 'campfire') continue;
+    if (b.type === 'avenue' || b.type === 'road' || b.type === 'plaza' || b.type === 'farm' || b.type === 'campfire') continue;
     const clearance = b.radius * 0.88 + 0.55;
     if (Math.hypot(goalX - b.x, goalZ - b.z) < clearance + 0.35) continue;
     const bx = c.x - b.x;
@@ -114,8 +108,12 @@ export function computeSteeredStep(sim, c, dt) {
     }
   }
 
-  dirX += sepX * 0.45 + avoidX * 0.75;
-  dirZ += sepZ * 0.45 + avoidZ * 0.75;
+  if (!c.crossing?.entered) {
+    dirX += sepX * 0.45 + avoidX * 0.75;
+    dirZ += sepZ * 0.45 + avoidZ * 0.75;
+  } else {
+    dirZ = Math.max(-0.75, Math.min(0.75, steerZ - c.z));
+  }
   const dirLen = Math.hypot(dirX, dirZ) || 1;
   dirX /= dirLen;
   dirZ /= dirLen;
@@ -128,7 +126,7 @@ export function computeSteeredStep(sim, c, dt) {
 
   const distToGoal = Math.hypot(goalX - c.x, goalZ - c.z);
   const desiredSpeed = baseSpeed * trafficBonus * weatherMult * healthMult;
-  const stepLen = Math.min(distToGoal, desiredSpeed * dt);
+  const stepLen = Math.min(d, distToGoal, desiredSpeed * dt);
 
   let nx = c.x + dirX * stepLen;
   let nz = c.z + dirZ * stepLen;
@@ -163,6 +161,9 @@ export function computeSteeredStep(sim, c, dt) {
     }
   }
 
+  if (c.crossing?.entered) {
+    nz = br.z + Math.max(-0.55, Math.min(0.55, nz-br.z));
+  }
   const clamped = clampToWorld(nx, nz, 1.5);
   const vx = (clamped.x - c.x) / Math.max(0.01, dt);
   const vz = (clamped.z - c.z) / Math.max(0.01, dt);
@@ -179,4 +180,18 @@ export function computeSteeredStep(sim, c, dt) {
     stepLen: actualStep,
     speedActual: actualStep / Math.max(0.01, dt),
   };
+}
+
+export function walkingHeight(sim, x, z) {
+  const ground = getElevation(x,z,sim.seed);
+  if (Math.abs(z-2) > 1.15 && Math.abs(z+12) > 1.35) return ground;
+  for (const br of getActiveBridges(sim)) {
+    const stone = br.kind === 'stone';
+    const dx = Math.abs(x-br.x);
+    const span = stone ? 7.4 : 6.8;
+    if (Math.abs(z-br.z) > br.halfWidth || dx > span/2 + 0.35) continue;
+    const arch = Math.cos(Math.min(0.5,dx/span)*Math.PI);
+    return Math.max(ground, stone ? 0.8 + 0.72*arch : 0.67 + 0.55*arch);
+  }
+  return ground;
 }
