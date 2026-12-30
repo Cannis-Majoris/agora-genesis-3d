@@ -112,6 +112,8 @@ export function createOrbit(renderer, canvas, sim) {
   const marker = new THREE.SphereGeometry(.01,8,6);
   const gold = new THREE.MeshBasicMaterial({ color:0xd99130 });
   const ink = new THREE.LineBasicMaterial({ color:0xe09a38, transparent:true, opacity:.72 });
+  const sage = new THREE.MeshBasicMaterial({ color:0x6f8e5d });
+  const sageLine = new THREE.LineBasicMaterial({ color:0x6f8e5d, transparent:true, opacity:.78 });
   for (const [i,a] of places.entries()) {
     const city = new THREE.Mesh(marker,gold);
     city.position.copy(a).multiplyScalar(1.008);
@@ -165,14 +167,18 @@ export function createOrbit(renderer, canvas, sim) {
     uniforms.sun.value.copy(longitude).setY(base.solarDeclination).normalize();
     uniforms.drift.value = sim.simTime * .00029;
     for (const edge of routes.values()) edge.line.visible = edge.dot.visible = false;
-    for (const event of sim.events.slice(0,6)) {
-      if (sim.tick-event.tick >= 48) continue;
+    for (const event of sim.events.slice(0,12)) {
+      const span = event.kind === 'migration' ? 96 : 48;
+      if (sim.tick-event.tick >= span) continue;
       const edge = routes.get(event.from+'-'+event.to);
       if (!edge) continue;
+      const isMig = event.kind === 'migration';
+      edge.line.material = isMig ? sageLine : ink;
+      edge.dot.material = isMig ? sage : gold;
       edge.line.visible = edge.dot.visible = true;
-      const at = (sim.tick-event.tick) / 48 * 64;
+      const at = (sim.tick-event.tick) / span * 64;
       const i = Math.floor(at);
-      if (i >= 0) edge.dot.position.lerpVectors(edge.points[i],edge.points[i+1],at-i);
+      if (i >= 0 && i < 64) edge.dot.position.lerpVectors(edge.points[i],edge.points[i+1],at-i);
     }
     renderer.render(scene,camera);
     places.forEach((p,i) => {
@@ -184,7 +190,7 @@ export function createOrbit(renderer, canvas, sim) {
   }
   return { draw, focus, controls, dispose() {
     controls.dispose();
-    const resources = new Set([noise]);
+    const resources = new Set([noise, gold, ink, sage, sageLine]);
     scene.traverse(o => { if (o.geometry) resources.add(o.geometry); if (o.material) resources.add(o.material); });
     resources.forEach(r => r.dispose());
   }};

@@ -3,6 +3,8 @@ export function createTelemetryState() {
     history: [],
     totalBirths: 0,
     totalDeaths: 0,
+    totalMigrationsIn: 0,
+    totalMigrationsOut: 0,
   };
 }
 

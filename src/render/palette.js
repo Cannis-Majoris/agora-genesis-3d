@@ -157,4 +157,9 @@ export const WORLD_PALETTE = {
   cargoFood: 0x9e7d3c,
   cargoStone: 0x9c9586,
   cargoOre: 0xc68a3e,
+
+  wealthLow: 0xb3543a,
+  wealthMid: 0xb8ae9b,
+  wealthHigh: 0x6c8762,
+  wealthElite: 0xc78936,
 };

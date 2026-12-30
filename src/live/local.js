@@ -218,7 +218,7 @@ export async function localClock(sim, toast) {
     if (!document.hidden && !busy && sim.tick !== lastSavedTick) {
       save();
     }
-  }, 2500);
+  }, 4000);
 
   // Continuous background stepping while the tab stays open but hidden.
   setInterval(() => {

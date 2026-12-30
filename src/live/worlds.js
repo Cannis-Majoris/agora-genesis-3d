@@ -1,4 +1,4 @@
-import { createPlanet, storePlanet } from '../sim/planet.js';
+import { createPlanet, storePlanet, openStorage } from '../sim/planet.js';
 import { localClock } from './local.js';
 import { SHARED_TICK_MS, MAX_REPLICA_INITIAL, MAX_REPLICA_CATCHUP } from './clock.js';
 import { t } from '../i18n/index.js';
@@ -82,8 +82,15 @@ async function observatory() {
     cacheChain=cacheChain.then(async()=>{
       if (last===snapTick && lastMetaLag===snapLag) return;
       try {
-        await storePlanet(cacheKey,sim.serialize());
-        await storePlanet(cacheMetaKey,JSON.stringify({lag:snapLag,seed:publicSeed}));
+        const db = await openStorage();
+        await new Promise((resolve, reject) => {
+          const tx = db.transaction('snapshots', 'readwrite');
+          const store = tx.objectStore('snapshots');
+          store.put(sim.serialize(), cacheKey);
+          store.put(JSON.stringify({ lag: snapLag, seed: publicSeed }), cacheMetaKey);
+          tx.oncomplete = () => { db.close(); resolve(); };
+          tx.onabort = () => { db.close(); reject(tx.error); };
+        });
         last=snapTick;
         lastMetaLag=snapLag;
       } catch { /* Keep running even if cache quota is full. */ }
@@ -127,8 +134,8 @@ async function observatory() {
         sim.replaying=false;
       }
     }
-    // Commit immediately so reloading Shared World resumes where it left off.
-    await cache();
+    // Persist immediately in the background without blocking first render.
+    void cache();
   }
   setInterval(cache,4000);
   return mirror(sim,true);

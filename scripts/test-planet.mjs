@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { createPlanet, exchange } from '../src/sim/planet.js';
+import { createPlanet, exchange, migrateCitizens } from '../src/sim/planet.js';
 import { Simulation } from '../src/sim/simulation.js';
 import { evolveCitizen } from '../src/sim/inquiry.js';
 import { coverage, updateLab } from '../src/sim/adaptation.js';
@@ -68,6 +68,18 @@ p.cities.forEach(c => { c.worldParams.tradeCapacity = c.worldParams.openScience 
 const off = p.serialize();
 exchange(p.cities,1392,[]);
 assert.ok(p.serialize() === off);
+// Test voluntary inter-city migration
+const migEvents = [];
+p.cities.forEach(c => { c.worldParams.migrationOpenness = 100; });
+const movedCount = migrateCitizens(p.cities, 1440, migEvents);
+assert.ok(movedCount > 0, 'Expected >=1 migrant with migrationOpenness=100');
+assert.ok(migEvents.some(e => e.kind === 'migration' && e.migrant && e.vocation), 'Expected migration event in flow log');
+const hasOrigin = p.cities.some(c => c.citizens.some(cit => cit.alive && cit.originCity));
+assert.ok(hasOrigin, 'Expected arriving citizen to record originCity');
+p.cities.forEach(c => { c.worldParams.migrationOpenness = 0; });
+const noMig = p.serialize();
+assert.equal(migrateCitizens(p.cities, 1536, []), 0);
+assert.ok(p.serialize() === noMig, 'migrationOpenness=0 must disable migration completely');
 const old = new Simulation(44);
 p.deserialize(old.serialize());
 assert.equal(p.index, 0);

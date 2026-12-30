@@ -3,6 +3,7 @@ import { t } from '../i18n/index.js';
 import {
   PARAM_CATEGORIES,
   PARAM_DEFS,
+  PARAM_MAP,
   WORLD_PRESETS,
   MACRO_SHOCKS,
 } from '../sim/worldParams.js';
@@ -179,9 +180,12 @@ export function openParamsModal({ host, sim, onToast, onClose }) {
         el('div', { className: 'section-heading', text: t('params.recentShiftsTitle') }),
       ]);
       for (const sh of recentShocks) {
+        const label = PARAM_MAP[sh.key]
+          ? t(`params.items.${sh.key}.name`)
+          : t(`params.shocks.${sh.key}.name`);
         shockBox.appendChild(
           el('div', { className: 'log-meta' }, [
-            el('span', { text: `${t(`params.items.${sh.key}.name`)}: ${sh.prev} -> ${sh.next}` }),
+            el('span', { text: `${label}: ${sh.prev} -> ${sh.next}` }),
             el('span', {
               className: sh.detectedBy?.length > 0 ? 'tag warn' : 'tag',
               text: sh.detectedBy?.length > 0

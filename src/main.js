@@ -322,6 +322,12 @@ document.addEventListener('keydown', (e) => {
 
   if (sim.clock.shared && ['Space','Digit1','Digit2','Digit3','Digit4','Digit5','KeyP','KeyT'].includes(e.code)) return;
   if (e.key === 'Escape' && atlas.open) return atlas.close();
+  if (e.key === 'Escape' && scene.followCitizenId) {
+    scene.setFollowCitizen(null);
+    showToast('toasts.followOff');
+    if (rightOpen) inspector.render(true);
+    return;
+  }
   if (e.code === 'KeyG' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) return atlas.toggle();
   if (e.code === 'Space' && tag === 'button') return;
   if (atlas.open && !['Space','Digit1','Digit2','Digit3','Digit4','Digit5'].includes(e.code)) return;
@@ -349,13 +355,23 @@ document.addEventListener('keydown', (e) => {
   } else if (e.key === 't' || e.key === 'T') {
     handleOpenPrompt();
   } else if (e.key === 'l' || e.key === 'L') {
-    const order = ['world', 'social', 'epistemic', 'ecology'];
+    const order = ['world', 'social', 'epistemic', 'ecology', 'wealth'];
     const next = order[(order.indexOf(scene.lensMode) + 1) % order.length];
     scene.setLensMode(next);
     showToast('lab.lensToast', { lens: t(`lenses.${next}`) });
     refreshHud(false);
   } else if (e.code === 'KeyM' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) {
     scene.toggleTransit();
+  } else if (e.key === 'c' || e.key === 'C') {
+    if (window.innerWidth <= 768) {
+      leftOpen = false;
+      chronicle.setOpen(false);
+      godTools.setShifted(false);
+    }
+    rightOpen = true;
+    inspector.openDirectory();
+    speechFeed.setShiftedRight(true);
+    refreshHud(false);
   } else if (e.key === 'r' || e.key === 'R') {
     scene.resetCamera();
     showToast('toasts.camReset');
@@ -370,6 +386,20 @@ document.addEventListener('keydown', (e) => {
         showToast('toasts.followOn', { name: c ? c.name : '' });
       }
       if (rightOpen) inspector.render(true);
+    } else {
+      const top = sim.citizens.filter((c) => c.alive).sort((a, b) => (b.iq || 0) - (a.iq || 0))[0];
+      if (top) {
+        const entity = { kind: 'citizen', id: top.id };
+        selectedEntity = entity;
+        scene.setSelectedEntity(entity);
+        scene.setFollowCitizen(top.id);
+        inspector.setSelectedEntity(entity);
+        rightOpen = true;
+        inspector.setOpen(true);
+        speechFeed.setShiftedRight(true);
+        showToast('toasts.followOn', { name: top.name });
+        refreshHud(false);
+      }
     }
   }
 });

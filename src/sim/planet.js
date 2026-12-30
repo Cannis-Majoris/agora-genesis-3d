@@ -3,6 +3,8 @@ import { createLab, updateLab } from './adaptation.js';
 import { computeClimate } from './ecology.js';
 import { getDiscoverableTechs } from './techTree.js';
 import { createLlmBridge } from './llmBridge.js';
+import { clampToWorld, isInRiver } from './world.js';
+import { addMemory } from './citizen.js';
 
 // Fictional geography. Longitudes set local solar phase, latitudes shift climate.
 export const SITES = [
@@ -56,6 +58,125 @@ export function exchange(cities, tick, events) {
   });
 }
 
+function cityLivability(c) {
+  const s = c.society || {};
+  return (s.gdp ?? 100)
+    - (s.unrest ?? 12) * 0.8
+    - ((s.housingIndex ?? 100) - 100) * 0.25
+    + ((c.worldParams?.civicTrustBaseline ?? 55) - 55) * 0.3;
+}
+
+export function migrateCitizens(cities, tick, events) {
+  if (!Array.isArray(cities) || cities.length < 2) return 0;
+  const offset = 1 + (Math.floor(tick / 96) % (cities.length - 1));
+  let moved = 0;
+  cities.forEach((from, i) => {
+    const j = (i + offset) % cities.length;
+    const to = cities[j];
+    const open = Math.min(from.worldParams?.migrationOpenness ?? 35, to.worldParams?.migrationOpenness ?? 35) / 100;
+    if (open <= 0) return;
+    if (from.getLivingCount() <= 26 || to.getLivingCount() >= to.popCap) return;
+
+    const gap = cityLivability(to) - cityLivability(from);
+    const chance = Math.min(0.65, open * (gap > 6 ? 0.35 + Math.min(0.35, gap / 80) : 0.14));
+    if (!from.rng.chance(chance)) return;
+
+    const eligible = from.citizens.filter((c) =>
+      c.alive &&
+      c.age >= 18 &&
+      c.age <= 58 &&
+      c.id !== from.society?.presidentId &&
+      c.id !== from.culture?.speakerId
+    );
+    if (!eligible.length) return;
+
+    const preferred = eligible.filter((c) =>
+      (c.dissent || 0) > 22 || c.employed === false || (c.traits?.curiosity || 0) > 0.65
+    );
+    const pool = preferred.length > 0 ? preferred : eligible;
+    const candidate = pool[from.rng.int(0, pool.length - 1)];
+
+    // Prepare migrant clone before marking departed in origin city
+    const migrant = structuredClone(candidate);
+    candidate.alive = false;
+    candidate.migratedTo = SITES[j].name;
+
+    let mx = 6 + to.rng.range(-4, 4);
+    let mz = 2 + to.rng.range(-4, 4);
+    if (isInRiver(mx, mz, 1.2)) mx += 10;
+    const pos = clampToWorld(mx, mz, 4);
+
+    migrant.id = `cit_${to.nextCitizenId++}`;
+    migrant.alive = true;
+    migrant.x = pos.x;
+    migrant.z = pos.z;
+    migrant.targetX = pos.x;
+    migrant.targetZ = pos.z;
+    migrant.vx = 0;
+    migrant.vz = 0;
+    migrant.crossing = null;
+    migrant.relationships = {};
+    migrant.directChatLog = [];
+    migrant.speech = null;
+    migrant.currentAction = 'idle';
+    migrant.actionTimer = 1.5;
+    migrant.departureTick = to.tick;
+    migrant.originCity = SITES[i].name;
+    migrant.migratedTick = tick;
+    delete migrant.migratedTo;
+
+    addMemory(migrant, {
+      tick: to.tick,
+      year: to.world.year,
+      day: to.world.day,
+      type: 'social',
+      importance: 0.78,
+      tags: ['migration', SITES[i].name],
+      valence: 0.3,
+      key: 'sim.migrantArrived',
+      params: { name: migrant.name, from: SITES[i].name, to: SITES[j].name },
+    });
+
+    if (Array.isArray(migrant.knownTechs)) {
+      for (const tid of migrant.knownTechs) {
+        if (!to.techState[tid]?.discovered) {
+          to.techProgress[tid] = (to.techProgress[tid] || 0) + 0.18;
+        }
+      }
+    }
+
+    to.citizens.push(migrant);
+    from.telemetry.totalMigrationsOut = (from.telemetry.totalMigrationsOut || 0) + 1;
+    to.telemetry.totalMigrationsIn = (to.telemetry.totalMigrationsIn || 0) + 1;
+
+    from.logChronicle('social', 'sim.migrantDeparted', {
+      name: candidate.name,
+      from: SITES[i].name,
+      to: SITES[j].name,
+    });
+    to.logChronicle('social', 'sim.migrantArrived', {
+      name: migrant.name,
+      from: SITES[i].name,
+      to: SITES[j].name,
+    });
+
+    events.unshift({
+      tick,
+      from: i,
+      to: j,
+      kind: 'migration',
+      migrant: migrant.name,
+      vocation: migrant.vocation,
+      amount: 0,
+      resource: 'food',
+      tech: null,
+    });
+    if (events.length > 36) events.pop();
+    moved += 1;
+  });
+  return moved;
+}
+
 function validPlan(p) {
   return Array.isArray(p) && p.length === 3 && p.every(n => Number.isInteger(n) && n >= 0)
     && p[0] + p[1] + p[2] === 12;
@@ -99,6 +220,7 @@ export function createPlanet(seed = 20261228) {
       if (current().paused) return;
       for (const city of cities) city.step();
       if (current().tick % 48 === 0) exchange(cities, current().tick, events);
+      if (current().tick % 96 === 0) migrateCitizens(cities, current().tick, events);
     },
     setSpeed(speed) { cities.forEach(city => city.setSpeed(speed)); },
     setPaused(value) { cities.forEach(city => city.setPaused(value)); },

@@ -207,17 +207,48 @@ def main():
             page.wait_for_timeout(150)
             assert page.evaluate("() => window.__AGORA_DEBUG__.getSnapshot().monoliths") >= 1
 
-            # Test analytical lens toggle
+            # Test analytical lens toggle (including new wealth lens)
             page.click("#btn-god-lens")
             page.click("#btn-lens-social")
-            page.wait_for_timeout(180)
+            page.wait_for_timeout(150)
             assert page.evaluate("() => window.__AGORA_DEBUG__.getSnapshot().lensMode") == "social"
+            page.click("#btn-lens-wealth")
+            page.wait_for_timeout(150)
+            assert page.evaluate("() => window.__AGORA_DEBUG__.getSnapshot().lensMode") == "wealth"
+            page.click("#btn-lens-world")
+            page.wait_for_timeout(120)
 
-            # Open Hidden Architect Parameters modal, check Cognition, Immersion & Planetary (atlas) tabs
+            # Test Citizens Directory (search XSS probe, sort, filter, row click) + F/Esc follow
+            page.click("#btn-inspector-directory")
+            page.wait_for_selector("#citizen-search-input", timeout=4000)
+            page.fill("#citizen-search-input", '<img src=x onerror="window.__xss=1">')
+            page.wait_for_timeout(150)
+            assert not page.evaluate("() => Boolean(window.__xss)"), "XSS executed in Citizens Directory search!"
+            assert "No residents match" in page.locator("#inspector-drawer").inner_text()
+            page.fill("#citizen-search-input", "")
+            page.select_option("#citizen-sort-select", "wealth")
+            page.click("#dir-filter-founders")
+            page.wait_for_timeout(120)
+            page.click("#dir-filter-all")
+            page.wait_for_timeout(120)
+            first_row = page.locator("#inspector-drawer .directory-row").first
+            assert first_row.is_visible(), "Expected citizen rows in Citizens Directory"
+            first_row.click()
+            page.wait_for_timeout(180)
+            assert page.is_visible("#inspector-tab-mind"), "Clicking directory row did not open citizen profile"
+            page.keyboard.press("f")
+            page.wait_for_timeout(150)
+            assert page.get_attribute("#btn-follow-cam", "aria-pressed") == "true", "F shortcut did not activate follow camera"
+            page.keyboard.press("Escape")
+            page.wait_for_timeout(150)
+            assert page.get_attribute("#btn-follow-cam", "aria-pressed") == "false", "Esc shortcut did not release follow camera"
+
+            # Open Hidden Architect Parameters modal, check Cognition, Immersion, Planetary (atlas) & Scenarios tabs
             page.click("#btn-world-params")
             page.wait_for_selector("#params-modal", timeout=5000)
             page.click("#params-tab-cognition")
             page.wait_for_timeout(120)
+            assert page.is_visible("#param-slider-culturalPlasticity"), "culturalPlasticity slider missing"
             page.locator("#param-slider-cognitiveMultiplier").fill("2.1")
             page.locator("#param-slider-cognitiveMultiplier").dispatch_event("input")
             page.wait_for_timeout(120)
@@ -229,10 +260,16 @@ def main():
                 assert page.is_visible(f"#param-slider-{pkey}"), f"{pkey} slider missing"
             page.click("#params-tab-atlas")
             page.wait_for_timeout(120)
-            for pkey in ["learningRate", "experienceWeight", "exploration", "reflectionRate", "prototypeBudget", "tradeCapacity", "openScience", "birthRate"]:
+            for pkey in ["learningRate", "experienceWeight", "exploration", "reflectionRate", "prototypeBudget", "tradeCapacity", "openScience", "birthRate", "migrationOpenness"]:
                 assert page.is_visible(f"#param-slider-{pkey}"), f"{pkey} planetary slider missing"
             page.click("#params-tab-scenarios")
             page.wait_for_timeout(120)
+            scen_text = page.locator("#params-modal").inner_text()
+            assert "params.presets." not in scen_text and "params.shocks." not in scen_text, "Raw i18n key leaked in scenarios tab"
+            assert page.is_visible("#btn-preset-renaissance_commons"), "renaissance_commons preset missing"
+            assert page.is_visible("#btn-preset-fragmented_oligarchy"), "fragmented_oligarchy preset missing"
+            assert page.is_visible("#btn-shock-solar_flare"), "solar_flare shock missing"
+            assert page.is_visible("#btn-shock-fusion_breakthrough"), "fusion_breakthrough shock missing"
             page.click("#btn-shock-market_crash")
             page.wait_for_timeout(120)
             page.click("#btn-params-close")

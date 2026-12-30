@@ -35,12 +35,14 @@ Defaults to **English (`EN`)** with an always-visible instant **`EN | FR`** togg
 | `Space` | Pause / Resume simulation (ignored in Shared World) |
 | `1` – `5` | Switch simulation speed (`1×`, `2×`, `5×`, `10×`, `25×`) |
 | `G` | Toggle the 3D **Planetary Atlas** globe |
+| `C` | Open the searchable **Citizens Directory** in the Inspector |
+| `F` | Follow selected citizen (or top-IQ resident) with smooth 3D camera |
 | `T` | Open **Real-World Topic Studio** (`+ Topic`) |
 | `P` | Open **Hidden Architect Parameters** (`Laws`) |
-| `L` | Cycle analytical visual lenses (`Standard`, `Social`, `Epistemic`, `Economic`) |
+| `L` | Cycle analytical visual lenses (`World`, `Social`, `Epistemic`, `Ecology`, `Wealth`) |
 | `M` | Toggle city ambient sound / rail audio focus |
 | `R` | Reset 3D camera framing |
-| `Esc` | Close active atlas / modal / overlay |
+| `Esc` | Release follow-camera or close active atlas / modal / overlay |
 
 ### 2. Planetary Atlas — Six Simultaneous Cities (`G`)
 Every city runs its own full simulation, regional climate, solar timezone, economy, citizens, and energy grid prototype in parallel — **288 starting residents** (48 per city), scaling up to **768** globally (adjustable local cap `48–128`):
@@ -54,26 +56,27 @@ Every city runs its own full simulation, regional climate, solar timezone, econo
 | **Kaori** | `34°N, 137°E` | `stagflation_crisis` | Inflation, debt service, and housing strain |
 | **Aster** | `44°S, 154°W` | `algorithmic_dystopia` | High polarization, noise, and surveillance |
 
-Cities automatically **exchange surplus resources** (`food`, `ore`, `stone`, `wood`), **diffuse open-science technology**, and **share/re-test 48-hour solar/wind/storage grid designs** every 48 ticks.
+Cities automatically **exchange surplus resources** (`food`, `ore`, `stone`, `wood`), **diffuse open-science technology**, and **share/re-test 48-hour solar/wind/storage grid designs** every 48 ticks (gold geodesic arcs on the globe). Every 96 ticks, adults also voluntarily **migrate between cities** along warm sage geodesic arcs based on livability gaps and `migrationOpenness`, carrying their skills, memories, and known technologies (tracked via `Origin` in the Inspector and the Planetary Atlas summary).
 
-### 3. Citizens, Autonomous Intentions & Live Voices
-Click any resident in the 3D world (or from the speech feed) to open the **Inspector**:
-- **Needs, traits & lineage:** energy, hunger, shelter, wealth, curiosity, empathy, skepticism, ideology, faction, IQ (logistic saturation), evolution tier (`1–5`), and generational inheritance.
-- **Autonomous intentions & learning:** every resident picks a measurable goal (*Regain balance*, *Build connections*, *Develop skills*, *Grow savings*), persists across actions, interrupts for emergencies, and updates wet/dry action scores from outcomes. The Inspector shows the active goal, attempted actions, previous trials, and goal contribution score.
+### 3. Citizens, Autonomous Intentions, Directory & Live Voices
+Click any resident in the 3D world, from the speech feed, or via the searchable **Citizens Directory (`C`)** — filter by *All*, *Migrants*, *Awakened*, or *Founders*, and sort by IQ, wealth, evolution tier, dissent, age, or name — to open the **Inspector**:
+- **Needs, traits & lineage:** energy, hunger, shelter, wealth, curiosity, empathy, skepticism, ideology, faction, IQ (logistic saturation), evolution tier (`1–5`), origin city (if migrated), and generational inheritance.
+- **Follow Camera (`F`):** smoothly track any citizen as they move across bridges, debate, and work; release anytime with `Esc` or `R`.
+- **Autonomous intentions & learning:** every resident picks a measurable goal (*Regain balance*, *Build connections*, *Develop skills*, *Grow savings*, *Create*, *Fairness*), persists across actions, interrupts for emergencies, and updates wet/dry action scores from outcomes. The Inspector shows the active goal, attempted actions, previous trials, and goal contribution score.
 - **Direct Talk & Whispers:** chat directly with a resident or send a subtle whisper (in Personal World). All user input is rendered strictly via pure DOM text nodes (zero `innerHTML`).
-- **Live Speech Feed & Individualized Voices:** enable **Voice** in the live feed panel or click **Listen** on a resident's profile to hear thoughts and dialogue using native browser `speechSynthesis` voices matched to the active UI language (`EN` or `FR`, local voices preferred by default, throttled automatically at `25×` speed, silent graceful fallback if unavailable). Use the `≡` menu to filter by speaker/channel and tune rate and volume.
+- **Live Speech Feed & Individualized Voices:** enable **Voice** in the live feed panel or click **Listen** on a resident's profile to hear thoughts and dialogue using native browser `speechSynthesis` voices matched to the active UI language (`EN` or `FR`, natural/neural online voices unlocked when available, throttled automatically at `25×` speed, silent graceful fallback if unavailable). Use the `≡` menu to filter by speaker/channel and tune rate and volume.
 
 ### 4. Real-World Topic Studio (`+ Topic` / `T`)
 Inject any custom real-world question or dilemma (policy, science, ethics, technology, economics) into the active city. Under the **Simulation Veil**, citizens treat it as an organic issue inside their own lived world — debating stances, archiving treatises, and synthesizing proposals without being told they live in a simulation.
 
 ### 5. Hidden Architect Parameters (`Laws` / `P`)
-Tune **29 systemic variables** across 6 tabs without breaking the fourth wall — plus trigger **6 scenario presets** and **macro shocks**:
-- **Macroeconomy:** `taxRate`, `interestRate`, `ubiLevel`, `automationRate`, `housingPressure`
+Tune **33 systemic variables** across 6 tabs without breaking the fourth wall — plus trigger **9 scenario presets** (including `Renaissance Commons` and `Fragmented Oligarchy`) and **8 macro shocks** (including `Geomagnetic Solar Flare` and `Net-Positive Fusion`):
+- **Macroeconomy:** `taxRate`, `interestRate`, `ubiLevel`, `automationRate`, `housingPressure`, `creativeSubsidy`
 - **Climate & Energy:** `carbonSensitivity`, `cleanEnergyYield`, `resourceScarcity`, `solarCycleScale`
-- **Information & Governance:** `algoPolarization`, `misinfoNoise`, `surveillanceLevel`, `ruleOfLawStrength`
-- **Cognition & Free Will:** `cognitiveMultiplier`, `freeWillAutonomy`, `empathyBaseline`, `medicalLongevity`
+- **Information & Governance:** `algoPolarization`, `misinfoNoise`, `surveillanceLevel`, `ruleOfLawStrength`, `civicTrustBaseline`
+- **Cognition & Free Will:** `cognitiveMultiplier`, `freeWillAutonomy`, `empathyBaseline`, `medicalLongevity`, `culturalPlasticity`
 - **Immersion & Veil:** `simulationVeil`, `collectiveFocus`, `ideaDiffusionRate`, `curiosityDrive`
-- **Planetary:** `learningRate`, `experienceWeight`, `exploration`, `reflectionRate`, `prototypeBudget`, `tradeCapacity`, `openScience`, `birthRate`
+- **Planetary:** `learningRate`, `experienceWeight`, `exploration`, `reflectionRate`, `prototypeBudget`, `tradeCapacity`, `openScience`, `birthRate`, `migrationOpenness`
 
 **7 Statutory Laws** debated and voted on in Parliament: `progressive_wealth_tax`, `universal_basic_income`, `ai_alignment_act`, `carbon_pricing_act`, `housing_cap_law`, `digital_rights_charter`, and `epistemic_constitution_act` (redundant telemetry archiving & periodic statistical audits).
 
@@ -83,13 +86,14 @@ From the bottom toolbar (Personal World only):
 - **Trigger Weather** (clear, rain, storm, drought, heatwave) or ecological pulse
 - **Drop Monolith** (creates an unexplained anomaly that high-curiosity citizens investigate)
 - **Whisper** to the selected resident
-- **Analytical Lenses (`L`)** to overlay social, epistemic, or economic state directly on the 3D scene
-- **Adjust Population Cap** (`48–128` per city)
+- **Analytical Lenses (`L`)** to overlay `Social`, `Epistemic`, `Ecology`, or `Wealth` (matte wealth tiers + founder/elite links to Exchange) directly on the 3D scene
+- **Adjust Population Cap** (`24–128` per city)
 
-### 7. Chronicle, Tech Tree, 24/7 Inquiries & Upward Petitions
+### 7. Chronicle, Tech Tree, 24/7 Inquiries & Civic Gatherings
 Open the **Chronicle** drawer to browse:
 - **22-Node Tech Tree** spanning physical, social, energy, and computational eras
 - **Archive of Treatises & Memes** with compressed generational digests and citations
+- **Emergent Civic Gatherings:** autonomous cities organically convene *Science Symposiums*, *Arts Festivals*, *Civic Assemblies*, and *Energy Summits* on the central plaza with a subtle matte architectural beacon ring & corner lanterns
 - **24/7 Inquiry Engine** across `philosophical`, `psychological`, `scientific`, and `moral` domains — solved inquiries remain **provisional**; skeptical citizens observing metric regression or hidden shocks can publish **Refutations** that spawn Level-2 follow-up inquiries
 - **Epistemic Lab:** Bayesian anomaly detection (`simulationSuspicion`), false-positive splits (*Conspiracists* vs. *Bayesian Empiricists*), active reverse-Turing perturbation tests, non-violent cognitive boycotts, and **upward Parliament petitions** displayed in the HUD with **`ACCEPT` / `IGNORE`** controls
 

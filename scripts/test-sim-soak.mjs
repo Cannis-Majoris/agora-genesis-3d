@@ -18,6 +18,7 @@ import {
   draftAndVoteLaw,
   runChangepointAudit,
 } from '../src/sim/society.js';
+import { maybeStartCivicEvent } from '../src/sim/culture.js';
 
 function run() {
   const sim = new Simulation(20261228);
@@ -317,7 +318,29 @@ function run() {
     assert.ok(Number.isFinite(c.x) && Number.isFinite(c.z) && Number.isFinite(c.epistemic.simulationSuspicion), 'NaN in veilSim citizen');
   }
 
-  console.log('Simulation soak test PASSED (1312 ticks, v4 save + v1/v2/v3 compat, feedback loops, epistemic agency, real-life veil & custom prompt).');
+  // Verify new presets, shocks, parameters, and emergent civic gatherings
+  const autoSim = new Simulation(20261230, 32, true);
+  assert.ok(autoSim.applyPreset('renaissance_commons'), 'renaissance_commons preset failed');
+  assert.equal(autoSim.worldParams.creativeSubsidy, 80);
+  assert.equal(autoSim.worldParams.civicTrustBaseline, 82);
+  assert.equal(autoSim.worldParams.culturalPlasticity, 1.7);
+  assert.equal(autoSim.worldParams.migrationOpenness, 75);
+  assert.ok(autoSim.applyPreset('fragmented_oligarchy'), 'fragmented_oligarchy preset failed');
+  assert.equal(autoSim.worldParams.civicTrustBaseline, 18);
+  const gridBeforeFlare = autoSim.society.gridStability;
+  autoSim.triggerMacroShock('solar_flare');
+  assert.ok(autoSim.society.gridStability < gridBeforeFlare, 'solar_flare should reduce gridStability');
+  const cleanBeforeFusion = autoSim.society.cleanEnergyShare;
+  autoSim.triggerMacroShock('fusion_breakthrough');
+  assert.ok(autoSim.society.cleanEnergyShare > cleanBeforeFusion, 'fusion_breakthrough should raise cleanEnergyShare');
+  const civicEv = maybeStartCivicEvent(autoSim);
+  assert.ok(civicEv && civicEv.id && civicEv.hostName, 'maybeStartCivicEvent should start a civic gathering in autonomous mode');
+  for (let i = 0; i < 16; i += 1) autoSim.step();
+  for (const k of ['gdp', 'gini', 'co2Ppm', 'gridStability', 'polarization', 'unrest', 'treasury']) {
+    assert.ok(Number.isFinite(autoSim.society[k]), `NaN autoSim.society.${k}`);
+  }
+
+  console.log('Simulation soak test PASSED (1312 ticks, v4 save + v1/v2/v3 compat, feedback loops, epistemic agency, real-life veil & custom prompt, presets/shocks/civic events).');
   console.log(JSON.stringify({
     year: sim.world.year,
     living: sim.getLivingCount(),

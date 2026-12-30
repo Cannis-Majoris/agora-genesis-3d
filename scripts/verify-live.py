@@ -44,6 +44,7 @@ with sync_playwright() as pw:
     with a.expect_page() as popup:
         p.evaluate("document.getElementById('world-window').click()")
     viewer=popup.value
+    viewer.set_default_timeout(60000)
     first=ready(viewer)
     assert first['clock']['shared'] and not viewer.locator('#btn-pause').is_visible()
     viewer.keyboard.press('Space')

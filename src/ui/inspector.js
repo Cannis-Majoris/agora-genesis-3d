@@ -7,8 +7,21 @@ export function createInspector({ sim, scene, onSelectCitizen, onClose, onToast,
   let selectedEntity = null;
   let draftMessage = '';
   let lastTalkCitizenId = null;
+  let directoryMode = false;
+  let searchQuery = '';
+  let sortBy = 'iq';
+  let filterBy = 'all'; // 'all' | 'migrants' | 'awakened' | 'founders'
 
   const titleEl = el('h2', { className: 'drawer-title' });
+  const dirBtn = el('button', {
+    id: 'btn-inspector-directory',
+    type: 'button',
+    className: 'btn btn-sm',
+    onClick: () => {
+      directoryMode = !directoryMode || !selectedEntity;
+      render(true);
+    },
+  });
   const closeBtn = el('button', {
     id: 'btn-close-inspector',
     type: 'button',
@@ -20,13 +33,18 @@ export function createInspector({ sim, scene, onSelectCitizen, onClose, onToast,
   const tabBar = el('div', { className: 'tab-bar', role: 'tablist' });
   const bodyEl = el('div', { className: 'drawer-body scroller' });
   const talkLogEl = el('div', { className: 'chat-log scroller' });
+  const dirListEl = el('div', { className: 'directory-list' });
+  let dirControlsBuilt = false;
 
   const root = el('aside', {
     id: 'inspector-drawer',
     className: 'drawer drawer-right collapsed',
     role: 'region',
   }, [
-    el('div', { className: 'drawer-header' }, [titleEl, closeBtn]),
+    el('div', { className: 'drawer-header' }, [
+      titleEl,
+      el('div', { style: 'display:flex;align-items:center;gap:4px;' }, [dirBtn, closeBtn]),
+    ]),
     tabBar,
     bodyEl,
   ]);
@@ -42,6 +60,7 @@ export function createInspector({ sim, scene, onSelectCitizen, onClose, onToast,
       'aria-selected': activeTab === tab ? 'true' : 'false',
       onClick: () => {
         activeTab = tab;
+        directoryMode = false;
         render(true);
       },
     });
@@ -50,7 +69,7 @@ export function createInspector({ sim, scene, onSelectCitizen, onClose, onToast,
   }
 
   function renderTabs() {
-    if (!selectedEntity || selectedEntity.kind !== 'citizen') {
+    if (directoryMode || !selectedEntity || selectedEntity.kind !== 'citizen') {
       tabBar.style.display = 'none';
       return;
     }
@@ -154,6 +173,7 @@ export function createInspector({ sim, scene, onSelectCitizen, onClose, onToast,
           createKvItem(t('inspector.faction'), t(`factions.${c.epistemic.faction}`)),
           createKvItem(t('inspector.action'), t(`actions.${c.currentAction}`)),
           createKvItem(t('inspector.lineage'), c.lineage),
+          ...(c.originCity ? [createKvItem(t('inspector.originCity'), c.originCity)] : []),
         ]),
       ])
     );
@@ -455,24 +475,174 @@ export function createInspector({ sim, scene, onSelectCitizen, onClose, onToast,
     );
   }
 
-  function render(forceRebuild = false) {
-    titleEl.textContent = t('inspector.title');
-    closeBtn.setAttribute('aria-label', t('common.close'));
-    renderTabs();
+  function renderDirectoryList() {
+    clear(dirListEl);
+    const q = searchQuery.trim().toLowerCase();
+    let list = sim.citizens.filter((c) => c.alive);
+    if (filterBy === 'migrants') list = list.filter((c) => Boolean(c.originCity));
+    else if (filterBy === 'awakened') list = list.filter((c) => (c.epistemic?.simulationSuspicion || 0) >= 35);
+    else if (filterBy === 'founders') list = list.filter((c) => Boolean(c.startupName));
+    if (q) {
+      list = list.filter((c) =>
+        (c.name || '').toLowerCase().includes(q) ||
+        (c.lineage || '').toLowerCase().includes(q) ||
+        (c.vocation || '').toLowerCase().includes(q) ||
+        t(`vocations.${c.vocation}`).toLowerCase().includes(q) ||
+        (c.originCity || '').toLowerCase().includes(q)
+      );
+    }
+    const comparators = {
+      iq: (a, b) => (b.iq || 0) - (a.iq || 0),
+      wealth: (a, b) => (b.wealth || 0) - (a.wealth || 0),
+      evolution: (a, b) => (b.evolutionLevel || 1) - (a.evolutionLevel || 1) || (b.iq || 0) - (a.iq || 0),
+      dissent: (a, b) => (b.dissent || 0) - (a.dissent || 0),
+      age: (a, b) => (b.age || 0) - (a.age || 0),
+      name: (a, b) => (a.name || '').localeCompare(b.name || ''),
+    };
+    list.sort(comparators[sortBy] || comparators.iq);
 
-    if (!selectedEntity) {
-      clear(bodyEl);
-      bodyEl.appendChild(el('div', { className: 'empty-state', text: t('inspector.empty') }));
+    if (!list.length) {
+      dirListEl.appendChild(el('div', { className: 'empty-state', text: t('inspector.directoryEmpty') }));
       return;
     }
 
+    for (const c of list) {
+      const isFollowing = scene.followCitizenId === c.id;
+      const followMini = el('button', {
+        type: 'button',
+        className: isFollowing ? 'btn btn-sm active' : 'btn btn-sm',
+        text: isFollowing ? t('inspector.followingShort') : t('inspector.followShort'),
+        'aria-label': `${t('inspector.follow')} ${c.name}`,
+        onClick: (e) => {
+          e.stopPropagation();
+          if (scene.followCitizenId === c.id) {
+            scene.setFollowCitizen(null);
+            onToast('toasts.followOff');
+          } else {
+            scene.setFollowCitizen(c.id);
+            onToast('toasts.followOn', { name: c.name });
+          }
+          onSelectCitizen(c.id);
+          directoryMode = false;
+          render(true);
+        },
+      });
+      const row = el('div', {
+        className: 'directory-row',
+        role: 'button',
+        tabindex: '0',
+        onClick: () => {
+          directoryMode = false;
+          onSelectCitizen(c.id);
+        },
+        onKeydown: (e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            directoryMode = false;
+            onSelectCitizen(c.id);
+          }
+        },
+      }, [
+        el('div', { className: 'directory-row-top' }, [
+          el('div', { style: 'min-width:0;' }, [
+            el('div', { className: 'directory-name', text: c.name }),
+            el('div', { className: 'mono muted directory-sub', text: `${t(`vocations.${c.vocation}`)} · T${c.evolutionLevel || 1}` }),
+          ]),
+          followMini,
+        ]),
+        el('div', { className: 'directory-meta mono tabular' }, [
+          el('span', { text: `${t('lab.iq')} ${Math.round(c.iq ?? 135)}` }),
+          el('span', { text: `${Math.round(c.wealth ?? 40)}k€` }),
+          ...(c.originCity ? [el('span', { className: 'tag ok', text: c.originCity })] : []),
+          ...(c.startupName ? [el('span', { className: 'tag accent', text: t('inspector.filterFounders') })] : []),
+        ]),
+      ]);
+      dirListEl.appendChild(row);
+    }
+  }
+
+  function renderDirectory(forceRebuild = false) {
+    const focused = document.activeElement;
+    if (!forceRebuild && dirControlsBuilt && focused && (focused.id === 'citizen-search-input' || focused.id === 'citizen-sort-select')) {
+      renderDirectoryList();
+      return;
+    }
+    clear(bodyEl);
+    const searchInput = el('input', {
+      id: 'citizen-search-input',
+      type: 'search',
+      className: 'input-field directory-search',
+      maxlength: '60',
+      placeholder: t('inspector.directorySearch'),
+      onInput: (e) => {
+        searchQuery = e.target.value;
+        renderDirectoryList();
+      },
+    });
+    searchInput.value = searchQuery;
+
+    const sortKeys = ['iq', 'wealth', 'evolution', 'dissent', 'age', 'name'];
+    const sortSelect = el('select', {
+      id: 'citizen-sort-select',
+      className: 'directory-select',
+      'aria-label': t('inspector.directorySort'),
+      onChange: (e) => {
+        sortBy = e.target.value;
+        renderDirectoryList();
+      },
+    }, sortKeys.map((k) => el('option', { value: k, text: t(`inspector.sort.${k}`) })));
+    sortSelect.value = sortBy;
+
+    const filters = [
+      ['all', 'inspector.filterAll'],
+      ['migrants', 'inspector.filterMigrants'],
+      ['awakened', 'inspector.filterAwakened'],
+      ['founders', 'inspector.filterFounders'],
+    ];
+    const filterRow = el('div', { className: 'filter-row' }, filters.map(([id, key]) =>
+      el('button', {
+        id: `dir-filter-${id}`,
+        type: 'button',
+        className: 'btn btn-sm',
+        'aria-pressed': filterBy === id ? 'true' : 'false',
+        text: t(key),
+        onClick: () => {
+          filterBy = id;
+          renderDirectory(true);
+        },
+      })
+    ));
+
+    bodyEl.appendChild(
+      el('div', { className: 'directory-controls' }, [
+        el('div', { className: 'directory-bar' }, [searchInput, sortSelect]),
+        filterRow,
+      ])
+    );
+    renderDirectoryList();
+    bodyEl.appendChild(dirListEl);
+    dirControlsBuilt = true;
+  }
+
+  function render(forceRebuild = false) {
+    titleEl.textContent = directoryMode || !selectedEntity ? t('inspector.directoryTitle') : t('inspector.title');
+    dirBtn.textContent = t('inspector.directoryBtn');
+    dirBtn.setAttribute('aria-pressed', directoryMode || !selectedEntity ? 'true' : 'false');
+    closeBtn.setAttribute('aria-label', t('common.close'));
+    renderTabs();
+
+    if (directoryMode || !selectedEntity) {
+      renderDirectory(forceRebuild);
+      return;
+    }
+
+    dirControlsBuilt = false;
     if (selectedEntity.kind === 'citizen') {
       const c = sim.citizens.find((item) => item.id === selectedEntity.id && item.alive);
       if (!c) {
         selectedEntity = null;
         renderTabs();
-        clear(bodyEl);
-        bodyEl.appendChild(el('div', { className: 'empty-state', text: t('inspector.empty') }));
+        renderDirectory(true);
         return;
       }
       renderCitizen(c, forceRebuild);
@@ -492,11 +662,18 @@ export function createInspector({ sim, scene, onSelectCitizen, onClose, onToast,
 
   function setSelectedEntity(entity) {
     selectedEntity = entity;
+    directoryMode = false;
     if (entity?.kind === 'citizen' && entity.id !== lastTalkCitizenId) {
       draftMessage = '';
     }
     render(true);
   }
 
-  return { root, render, setOpen, setSelectedEntity };
+  function openDirectory() {
+    directoryMode = true;
+    root.classList.remove('collapsed');
+    render(true);
+  }
+
+  return { root, render, setOpen, setSelectedEntity, openDirectory };
 }

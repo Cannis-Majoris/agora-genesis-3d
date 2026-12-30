@@ -321,7 +321,8 @@ export function evaluateTaskUtilities(sim, c) {
 
   // 7. Free-Will Startup Founding
   if (!c.startupName && (soc.startups?.length || 0) < 10 && c.age >= 22 && c.traits.creativity > 0.62 && (values.autonomy || 0.5) > 0.55) {
-    push((38 + c.traits.creativity * 22 + (c.vocation === 'entrepreneur' ? 24 : 0)) * (0.75 + freeWill * 0.25), {
+    const subsidyBoost = 1 + ((sim.worldParams?.creativeSubsidy ?? 25) - 25) * 0.006;
+    push((38 + c.traits.creativity * 22 + (c.vocation === 'entrepreneur' ? 24 : 0)) * (0.75 + freeWill * 0.25) * subsidyBoost, {
       action: 'found_startup',
       x: exch ? exch.x : 15,
       z: exch ? exch.z : 4,
@@ -779,7 +780,7 @@ export function completeTaskAction(sim, c) {
         b.upgradeTier = Math.max(b.upgradeTier, sim.era);
         updateMood(c, { dValence: 0.18, dAwe: 0.08 });
         sim.logChronicle('build', 'sim.buildComplete', { buildingKey: b.type });
-        if (sim.rng.chance(0.25)) coinMeme(sim, c, 'build');
+        if (sim.rng.chance(Math.min(0.85, 0.25 * (sim.worldParams?.culturalPlasticity ?? 1.0)))) coinMeme(sim, c, 'build');
         if (checkEraAdvancement(sim)) sim.onEraAdvanced();
       }
     }
@@ -873,7 +874,7 @@ export function completeTaskAction(sim, c) {
       if (sim.archive.length > 60) sim.archive.length = 60;
       c.treatisesAuthored = (c.treatisesAuthored || 0) + 1;
 
-      if (sim.rng.chance(0.45)) coinMeme(sim, c, 'tech');
+      if (sim.rng.chance(Math.min(0.92, 0.45 * (sim.worldParams?.culturalPlasticity ?? 1.0)))) coinMeme(sim, c, 'tech');
       sim.enqueueLlmEvent('invention', c, { techId: tech.id });
       sim.onDiscovery(tech, c);
       if (checkEraAdvancement(sim)) sim.onEraAdvanced();

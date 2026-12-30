@@ -88,6 +88,7 @@ export class AgoraScene {
     this.buildFireflySystem();
     this.buildOverlayLines();
     this.buildSelectionReticle();
+    this.buildEventBeacon();
     this.bindEvents();
     this.resetCamera();
     this.syncWorldVisuals(0);
@@ -817,6 +818,42 @@ export class AgoraScene {
     this.scene.add(this.reticle);
   }
 
+  buildEventBeacon() {
+    const group = new THREE.Group();
+    const ringGeo = new THREE.RingGeometry(2.6, 2.85, 32);
+    ringGeo.rotateX(-Math.PI / 2);
+    this.eventBeaconRingMat = new THREE.MeshBasicMaterial({
+      color: WORLD_PALETTE.brass,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.72,
+    });
+    const ring = new THREE.Mesh(ringGeo, this.eventBeaconRingMat);
+    group.add(ring);
+
+    this.eventBeaconLanternMat = new THREE.MeshStandardMaterial({
+      color: WORLD_PALETTE.brass,
+      emissive: WORLD_PALETTE.fire,
+      emissiveIntensity: 0.45,
+      roughness: 0.5,
+      metalness: 0.25,
+    });
+    const postGeo = new THREE.BoxGeometry(0.14, 0.75, 0.14);
+    const capGeo = new THREE.BoxGeometry(0.24, 0.22, 0.24);
+    const offsets = [[2.0, 2.0], [-2.0, 2.0], [2.0, -2.0], [-2.0, -2.0]];
+    for (const [ox, oz] of offsets) {
+      const post = new THREE.Mesh(postGeo, this.mats.bronze);
+      post.position.set(ox, 0.375, oz);
+      group.add(post);
+      const lantern = new THREE.Mesh(capGeo, this.eventBeaconLanternMat);
+      lantern.position.set(ox, 0.86, oz);
+      group.add(lantern);
+    }
+    group.visible = false;
+    this.eventBeacon = group;
+    this.scene.add(group);
+  }
+
   createBuildingGroup(b) {
     const group = new THREE.Group();
     group.userData = { kind: 'building', id: b.id, type: b.type };
@@ -1444,9 +1481,18 @@ export class AgoraScene {
       this.tempObj.updateMatrix();
       this.citizenShadows.setMatrixAt(cIdx, this.tempObj.matrix);
 
-      const tunicHex = WORLD_PALETTE.citizenTunics[c.vocation] || WORLD_PALETTE.citizenTunics.ai_researcher;
-      const mantleHex = WORLD_PALETTE.citizenMantles[c.vocation] || WORLD_PALETTE.citizenMantles.ai_researcher;
-      const pipHex = WORLD_PALETTE.factionMarkers[c.epistemic.faction] || WORLD_PALETTE.factionMarkers.none;
+      let tunicHex = WORLD_PALETTE.citizenTunics[c.vocation] || WORLD_PALETTE.citizenTunics.ai_researcher;
+      let mantleHex = WORLD_PALETTE.citizenMantles[c.vocation] || WORLD_PALETTE.citizenMantles.ai_researcher;
+      let pipHex = WORLD_PALETTE.factionMarkers[c.epistemic.faction] || WORLD_PALETTE.factionMarkers.none;
+      if (this.lensMode === 'wealth') {
+        const w = c.wealth ?? 40;
+        const wHex = w < 25 ? WORLD_PALETTE.wealthLow
+          : w < 75 ? WORLD_PALETTE.wealthMid
+            : w < 140 ? WORLD_PALETTE.wealthHigh
+              : WORLD_PALETTE.wealthElite;
+        tunicHex = wHex;
+        pipHex = wHex;
+      }
       this.citizenBodies.setColorAt(cIdx, this.tempColor.setHex(tunicHex));
       this.citizenMantles.setColorAt(cIdx, this.tempColor.setHex(mantleHex));
       this.citizenLeftArms.setColorAt(cIdx, this.tempColor.setHex(mantleHex));
@@ -1492,6 +1538,28 @@ export class AgoraScene {
       this.speakerHalo.position.set(speakerPos.x, speakerPos.y, speakerPos.z);
     } else {
       this.speakerHalo.visible = false;
+    }
+
+    // Emergent civic gathering plaza beacon
+    if (this.eventBeacon) {
+      const activeEv = sim.culture?.activeEvent;
+      const plaza = activeEv && sim.tick < activeEv.expiresTick
+        ? sim.buildings.find((b) => b.stage === 'complete' && b.type === 'plaza')
+        : null;
+      if (activeEv && plaza) {
+        const beaconHex = activeEv.id === 'science_symposium' ? WORLD_PALETTE.brass
+          : activeEv.id === 'arts_festival' ? WORLD_PALETTE.terracotta
+            : activeEv.id === 'energy_summit' ? WORLD_PALETTE.climateGreen
+              : WORLD_PALETTE.plasterWarm;
+        this.eventBeacon.visible = true;
+        this.eventBeacon.position.set(plaza.x, plaza.y + 0.06, plaza.z);
+        this.eventBeaconRingMat.color.setHex(beaconHex);
+        this.eventBeaconLanternMat.color.setHex(beaconHex);
+        this.eventBeaconLanternMat.emissive.setHex(beaconHex);
+        this.eventBeaconLanternMat.emissiveIntensity = 0.35 + Math.sin(this.renderTime * 2.1) * 0.18;
+      } else {
+        this.eventBeacon.visible = false;
+      }
     }
 
     // 14. 3D Analytical Overlay Lenses
@@ -1640,6 +1708,16 @@ export class AgoraScene {
           else if (dc) addSeg(c.x, c.y + 1.25, c.z, dc.x, dc.y + 2.4, dc.z, WORLD_PALETTE.beamEpistemic);
         }
       }
+    } else if (this.lensMode === 'wealth') {
+      const hub = sim.buildings.find((b) => b.stage === 'complete' && b.type === 'exchange')
+        || sim.buildings.find((b) => b.stage === 'complete' && b.type === 'parliament');
+      if (hub) {
+        for (const c of living) {
+          if (c.startupName || (c.wealth ?? 40) >= 100) {
+            addSeg(c.x, c.y + 1.15, c.z, hub.x, hub.y + 2.4, hub.z, WORLD_PALETTE.brass);
+          }
+        }
+      }
     }
 
     this.overlayLines.geometry.setDrawRange(0, segCount * 2);
@@ -1652,7 +1730,7 @@ export class AgoraScene {
   }
 
   setLensMode(mode) {
-    const allowed = ['world', 'social', 'epistemic', 'ecology'];
+    const allowed = ['world', 'social', 'epistemic', 'ecology', 'wealth'];
     this.lensMode = allowed.includes(mode) ? mode : 'world';
     this.footpathTimer = 10; // Force immediate redraw of footpath/fertility overlay
   }

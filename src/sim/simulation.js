@@ -50,6 +50,7 @@ import {
   coinMeme,
   electSpeaker,
   holdCivicCouncil,
+  maybeStartCivicEvent,
 } from './culture.js';
 import {
   createDefaultWorldParams,
@@ -849,6 +850,7 @@ export class Simulation {
     if (this.tick % 12 === 0) stepPerturbationTests(this);
     if (this.tick % 64 === 0) maybeEmitPetition(this);
     if (this.tick % 90 === 0) holdCivicCouncil(this);
+    if (this.autonomous && this.tick % 80 === 0) maybeStartCivicEvent(this);
     if (this.tick % 16 === 0) recordTelemetrySample(this);
 
     this.llmPumpTimer += TICK_DT;
@@ -989,6 +991,8 @@ export class Simulation {
     this.creations = Array.isArray(data.creations) ? data.creations : [];
     this.liveSpeechLog = Array.isArray(data.liveSpeechLog) ? data.liveSpeechLog : [];
     this.culture = data.culture || createCultureState();
+    this.culture.activeEvent = this.culture.activeEvent ?? null;
+    this.culture.eventHistory = Array.isArray(this.culture.eventHistory) ? this.culture.eventHistory : [];
     this.experiments = Array.isArray(data.experiments) ? data.experiments : [];
     this.telemetry = data.telemetry || createTelemetryState();
     if (!this.telemetry.history || this.telemetry.history.length === 0) {

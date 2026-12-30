@@ -75,8 +75,13 @@ export function createAtlas({ sim, scene, viewport, onOpen }) {
     back.textContent = t('atlas.back');
     hint.textContent = t('atlas.drag');
     const metric = (key,n) => el('div',{},[el('strong',{text:n}),el('span',{text:t('atlas.'+key)})]);
-    summary.replaceChildren(metric('people',sim.population),metric('cities',SITES.length),
-      metric('works',sim.cities.reduce((sum,c) => sum + c.creations.length,0)));
+    const totalMigrations = sim.cities.reduce((sum, c) => sum + (c.telemetry?.totalMigrationsIn || 0), 0);
+    summary.replaceChildren(
+      metric('people',sim.population),
+      metric('cities',SITES.length),
+      metric('migrations',totalMigrations),
+      metric('works',sim.cities.reduce((sum,c) => sum + c.creations.length,0))
+    );
     sim.cities.forEach((c,i) => {
       places[i].lastChild.textContent = c.getLivingCount() + ' · ' + localTime(c.world) + ' · ' + Math.round(c.world.temperature) + '°';
       pins[i].setAttribute('aria-pressed', String(i===selected));
@@ -86,7 +91,7 @@ export function createAtlas({ sim, scene, viewport, onOpen }) {
     const site = SITES[selected];
     const lab = city.world.lab;
     enter.textContent = t('atlas.enter') + '  /  ' + site.name + '  →';
-    const rows = sim.events.filter(e => e.to === selected || e.from === selected).slice(0,4);
+    const rows = sim.events.filter(e => e.to === selected || e.from === selected).slice(0,6);
     const line = (left,right) => el('div',{className:'atlas-row'},[el('span',{text:left}),el('strong',{text:right})]);
     const heading = key => el('h3',{text:t('atlas.'+key)});
     const pct = n => n.toFixed(1)+'%';
@@ -94,6 +99,7 @@ export function createAtlas({ sim, scene, viewport, onOpen }) {
       line(t('atlas.'+key),pct(value)), el('progress',{value:String(value),max:'100','aria-label':t('atlas.'+key)})]);
     details.replaceChildren(
       line(site.lat+'° / '+site.lon+'°',t('seasons.'+city.world.season)+' · '+t('weather.'+city.world.weather)),
+      line(t('lab.gdp')+' · '+t('lab.unrest'),Math.round(city.society?.gdp ?? 100)+' · '+Math.round(city.society?.unrest ?? 12)+'%'),
       line(t('atlas.science'),city.inquiries.length),line(t('atlas.tech'),city.getDiscoveryCount()),
       line(t('atlas.works'),city.creations.length),
       heading('lab'),el('p',{text:t('atlas.scenario')}),
@@ -103,7 +109,9 @@ export function createAtlas({ sim, scene, viewport, onOpen }) {
       ...(lab.author ? [line(t('atlas.author'),lab.author)] : []),
       heading('flow'),
       ...(rows.length ? rows.map(e => line(SITES[e.from].name+' → '+SITES[e.to].name,
-        [e.amount ? (e.to === selected ? '+' : '−')+e.amount+' '+t('resources.'+e.resource) : '',e.tech ? t('tech.'+e.tech+'.name') : ''].filter(Boolean).join(' · ')))
+        e.kind === 'migration'
+          ? t('atlas.migrationFlow', { name: e.migrant || '', vocation: e.vocation ? t('vocations.'+e.vocation) : '' })
+          : [e.amount ? (e.to === selected ? '+' : '−')+e.amount+' '+t('resources.'+e.resource) : '',e.tech ? t('tech.'+e.tech+'.name') : ''].filter(Boolean).join(' · ')))
         : [el('p',{text:t('atlas.empty')})]),
       heading('history'),
       ...lab.history.slice(0,5).map(r => line(r.name+' · '+r.candidate.join('/'),

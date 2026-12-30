@@ -388,14 +388,22 @@ export function createChronicle({ sim, onClose, onToast }) {
       ])
     );
 
-    // 5. Civic Council
+    // 5. Civic Council & Active Civic Gathering
     const decree = sim.culture?.activeDecree;
+    const activeEvent = sim.culture?.activeEvent && sim.tick < sim.culture.activeEvent.expiresTick
+      ? sim.culture.activeEvent
+      : null;
     bodyEl.appendChild(
       el('div', { className: 'section-block' }, [
         el('div', { className: 'section-heading', text: t('lab.councilTitle') }),
         createKvItem(t('lab.speakerLabel'), sim.culture?.speakerName || t('common.none')),
         createKvItem(t('lab.decreeLabel'), decree ? t(`decrees.${decree.id}.name`) : t('lab.noDecree')),
         decree ? el('div', { className: 'muted', style: 'font-size:10px;', text: t(`decrees.${decree.id}.desc`) }) : null,
+        createKvItem(
+          t('lab.civicEventLabel'),
+          activeEvent ? `${t(`civicEvents.${activeEvent.id}.name`)} · ${activeEvent.hostName}` : t('lab.noEvent')
+        ),
+        activeEvent ? el('div', { className: 'muted', style: 'font-size:10px;', text: t(`civicEvents.${activeEvent.id}.desc`) }) : null,
       ])
     );
 

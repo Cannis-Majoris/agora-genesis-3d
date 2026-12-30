@@ -111,6 +111,7 @@ export function translateRichEntry(entry) {
   if (params.actionKey) params.action = t(`actions.${params.actionKey}`);
   if (params.seasonKey) params.season = t(`seasons.${params.seasonKey}`);
   if (params.decreeKey) params.decree = t(`decrees.${params.decreeKey}.name`);
+  if (params.eventKey) params.event = t(`civicEvents.${params.eventKey}.name`);
   if (params.ideologyKey) params.ideology = t(`ideologies.${params.ideologyKey}`);
   if (params.lawKey) params.law = t(`laws.${params.lawKey}`);
   if (params.shockKey) params.shock = t(`params.shocks.${params.shockKey}.name`);

@@ -157,8 +157,9 @@ export function draftAndVoteLaw(sim, proposer, preferredLawId = null) {
   const living = sim.citizens.filter((c) => c.alive && c.age >= 18);
   let votesFor = 0;
   let votesAgainst = 0;
+  const trustBias = ((sim.worldParams?.civicTrustBaseline ?? 55) - 55) * 0.002;
   for (const c of living) {
-    const sc = getLawScoreForCitizen(c, lawId);
+    const sc = getLawScoreForCitizen(c, lawId) + trustBias;
     const supportsOn = sc > 0.2;
     if (supportsOn === targetState) votesFor += 1;
     else votesAgainst += 1;
@@ -529,10 +530,13 @@ export function stepSociety(sim, dt) {
   soc.geopoliticalPressure = Math.round((soc.geopoliticalPressure + (targetGeo - soc.geopoliticalPressure) * 0.12) * 10) / 10;
 
   // Non-violent cognitive boycott check
+  const trustDelta = (p.civicTrustBaseline ?? 55) - 55;
+  const subsidyDelta = (p.creativeSubsidy ?? 25) - 25;
   const recentShocks = (sim.hiddenShocks || []).filter((s) => sim.tick - s.tick < 200).length;
   const ignoredPetition = (soc.petitions || []).some((pt) => pt.status === 'ignored' && sim.tick - (pt.resolvedTick || 0) < 220);
   const dissentRatio = living.length > 0 ? highDissentCount / living.length : 0;
-  if (!soc.boycottActive && (recentShocks >= 2 || p.surveillanceLevel >= 75 || ignoredPetition) && dissentRatio >= 0.25) {
+  const boycottThresh = (p.civicTrustBaseline ?? 55) < 35 ? 0.20 : 0.25;
+  if (!soc.boycottActive && (recentShocks >= 2 || p.surveillanceLevel >= 75 || ignoredPetition) && dissentRatio >= boycottThresh) {
     soc.boycottActive = true;
     soc.boycottTicks = 48;
     sim.logChronicle('anomaly', 'sim.boycottStarted', { pct: Math.round(dissentRatio * 100) });
@@ -554,7 +558,8 @@ export function stepSociety(sim, dt) {
   const carbonBrake = soc.laws.carbon_pricing_act ? 0.97 : 1.0;
   const tradeFactor = 0.8 + (soc.externalDemand / 100) * 0.2;
   const boycottDrag = soc.boycottActive ? 0.88 : 1.0;
-  const targetGdp = 78 * aiProductivity * infraBonus * scarcityDrag * taxDrag * alignmentBrake * carbonBrake * tradeFactor * boycottDrag;
+  const subsidyFactor = 1 + subsidyDelta * 0.0012;
+  const targetGdp = 78 * aiProductivity * infraBonus * scarcityDrag * taxDrag * alignmentBrake * carbonBrake * tradeFactor * boycottDrag * subsidyFactor;
   soc.gdp = Math.max(30, Math.round((soc.gdp + (targetGdp - soc.gdp) * 0.16) * 10) / 10);
 
   const targetInflation = Math.max(
@@ -609,9 +614,10 @@ export function stepSociety(sim, dt) {
   // Fiscal solvency, demographic pensions & sovereign debt service
   const depOutlay = (youngDep * 0.22 + elderDep * 0.55) * (p.medicalLongevity ?? 1.1);
   const constCost = soc.laws.epistemic_constitution_act ? 2.5 : 0;
+  const subsidyCost = Math.max(0, subsidyDelta) * 0.06;
   const debtService = Math.round(((soc.publicDebt || 0) * (p.interestRate / 100) * 0.35) * 10) / 10;
   soc.debtService = debtService;
-  soc.treasury = Math.max(-280, Math.round((soc.treasury + taxPool * 0.08 - effUbi * living.length * 0.06 - depOutlay - constCost - debtService) * 10) / 10);
+  soc.treasury = Math.max(-280, Math.round((soc.treasury + taxPool * 0.08 - effUbi * living.length * 0.06 - depOutlay - constCost - subsidyCost - debtService) * 10) / 10);
 
   if (soc.treasury < 0) {
     soc.publicDebt = Math.min(900, Math.round(((soc.publicDebt || 0) + (-soc.treasury) * 0.15) * 10) / 10);
@@ -652,7 +658,7 @@ export function stepSociety(sim, dt) {
     4,
     Math.min(
       100,
-      12 + p.algoPolarization * 0.62 + p.misinfoNoise * 0.25 + soc.gini * 28 - (p.empathyBaseline - 0.8) * 18 - mediaDamp
+      12 + p.algoPolarization * 0.62 + p.misinfoNoise * 0.25 + soc.gini * 28 - (p.empathyBaseline - 0.8) * 18 - mediaDamp - trustDelta * 0.22
     )
   );
   soc.polarization = Math.round((soc.polarization + (targetPol - soc.polarization) * 0.16) * 10) / 10;
@@ -662,7 +668,7 @@ export function stepSociety(sim, dt) {
     0,
     Math.min(
       100,
-      soc.unemployment * 0.9 + Math.max(0, soc.inflation - 3) * 2.2 + Math.max(0, (soc.gini - 0.3) * 65) + survPressure + soc.fiscalStress * 10 - (soc.laws.universal_basic_income ? 12 : 0) - p.ruleOfLawStrength * 6
+      soc.unemployment * 0.9 + Math.max(0, soc.inflation - 3) * 2.2 + Math.max(0, (soc.gini - 0.3) * 65) + survPressure + soc.fiscalStress * 10 - (soc.laws.universal_basic_income ? 12 : 0) - p.ruleOfLawStrength * 6 - trustDelta * 0.24
     )
   );
   soc.unrest = Math.round((soc.unrest + (targetUnrest - soc.unrest) * 0.18) * 10) / 10;
@@ -773,6 +779,24 @@ export function applyMacroShock(sim, shockId) {
     for (const c of living) {
       c.needs.shelter = Math.max(10, c.needs.shelter - 20);
       updateMood(c, { dStress: 0.16 });
+    }
+  } else if (shockId === 'solar_flare') {
+    soc.gridStability = Math.max(18, Math.round((soc.gridStability - 34) * 10) / 10);
+    soc.importCostIndex = Math.min(175, Math.round(((soc.importCostIndex ?? 100) + 18) * 10) / 10);
+    soc.unrest = Math.min(100, Math.round(soc.unrest + 10));
+    sim.world.weather = 'storm';
+    sim.world.weatherTimer = 28;
+    for (const c of living) {
+      updateMood(c, { dStress: 0.15, dAwe: 0.12 });
+    }
+  } else if (shockId === 'fusion_breakthrough') {
+    sim.worldParams.cleanEnergyYield = Math.min(2.5, Math.round(((sim.worldParams.cleanEnergyYield ?? 1.0) + 0.35) * 100) / 100);
+    soc.cleanEnergyShare = Math.min(99, Math.round(((soc.cleanEnergyShare ?? 38) + 18) * 10) / 10);
+    soc.gdp = Math.round(soc.gdp * 1.1 * 10) / 10;
+    soc.co2Ppm = Math.max(350, Math.round(((soc.co2Ppm ?? 425) - 12) * 10) / 10);
+    for (const c of living) {
+      grantSkill(c, 'engineering', 3.5);
+      updateMood(c, { dAwe: 0.24, dValence: 0.16 });
     }
   }
 

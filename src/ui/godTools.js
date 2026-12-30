@@ -227,7 +227,7 @@ export function createGodTools({ sim, getSelectedCitizenId, getLensMode, onSelec
       );
     } else if (activePopover === 'lens') {
       const currentLens = getLensMode?.() || 'world';
-      const lenses = ['world', 'social', 'epistemic', 'ecology'];
+      const lenses = ['world', 'social', 'epistemic', 'ecology', 'wealth'];
       const lensButtons = lenses.map((mode) =>
         el('button', {
           id: `btn-lens-${mode}`,

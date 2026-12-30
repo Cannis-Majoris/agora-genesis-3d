@@ -128,8 +128,8 @@ body:has(.drawer-right:not(.collapsed)) .god-bar { max-width:calc(100vw - var(--
 .atlas h2 { margin:0; font-size:19px; letter-spacing:-.03em; }
 .atlas h3 { margin:17px 0 6px; font-size:15px; }
 .atlas p { color:var(--muted); font-size:12px; margin:4px 0 12px; }
-.atlas-summary { display:grid; grid-template-columns:repeat(3,1fr); padding:13px 0; border-block:1px solid var(--border); }
-.atlas-summary strong { display:block; font-size:24px; font-weight:550; }
+.atlas-summary { display:grid; grid-template-columns:repeat(4,1fr); gap:6px; padding:13px 0; border-block:1px solid var(--border); }
+.atlas-summary strong { display:block; font-size:20px; font-weight:550; }
 .atlas-summary span { color:var(--muted); }
 .places { display:grid; grid-template-columns:repeat(2,1fr); gap:6px; margin:14px 0; }
 .place { background:var(--surface-alt); text-align:left; cursor:pointer; padding:9px; border:1px solid var(--border); }

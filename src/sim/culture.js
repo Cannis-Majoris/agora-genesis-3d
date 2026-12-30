@@ -27,6 +27,20 @@ const DECREE_BONUSES = {
   mutual_hearth: { shelter: 1.4, social: 1.3, rest: 1.25 },
 };
 
+export const CIVIC_EVENT_IDS = [
+  'science_symposium',
+  'arts_festival',
+  'civic_assembly',
+  'energy_summit',
+];
+
+const EVENT_BONUSES = {
+  science_symposium: { research: 1.25 },
+  arts_festival: { memeSpread: 1.25, social: 1.25 },
+  civic_assembly: { debate: 1.25 },
+  energy_summit: { build: 1.25, research: 1.15 },
+};
+
 export function createCultureState() {
   return {
     memes: [],
@@ -35,6 +49,8 @@ export function createCultureState() {
     speakerName: null,
     activeDecree: null, // { id, enactedTick, expiresTick, year, day, speakerName }
     councilHistory: [],
+    activeEvent: null, // { id, hostId, hostName, startTick, expiresTick, year, day }
+    eventHistory: [],
   };
 }
 
@@ -104,7 +120,9 @@ export function spreadMeme(sim, fromCitizen, toCitizen) {
   const trustFactor = rel ? 0.35 + (rel.trust / 100) * 0.65 : 0.45;
   const rhetoricFactor = 0.7 + (fromCitizen.skills.rhetoric / 100) * 0.6;
   const archiveBonus = sim.techState?.printing_archive?.discovered ? 1.4 : getDecreeBonus(sim, 'memeSpread');
-  const prob = Math.min(0.88, 0.32 * trustFactor * rhetoricFactor * archiveBonus);
+  const plasticity = sim.worldParams?.culturalPlasticity ?? 1.0;
+  const eventBonus = getCivicEventBonus(sim, 'memeSpread');
+  const prob = Math.min(0.94, 0.32 * trustFactor * rhetoricFactor * archiveBonus * plasticity * eventBonus);
   if (!sim.rng.chance(prob)) return null;
 
   const memeId = sim.rng.pick(shareable);
@@ -219,4 +237,68 @@ export function getDecreeBonus(sim, bonusType) {
   const active = sim.culture?.activeDecree;
   if (!active || sim.tick > active.expiresTick) return 1.0;
   return DECREE_BONUSES[active.id]?.[bonusType] || 1.0;
+}
+
+export function getCivicEventBonus(sim, bonusType) {
+  const active = sim.culture?.activeEvent;
+  if (!active || sim.tick >= active.expiresTick) return 1.0;
+  return EVENT_BONUSES[active.id]?.[bonusType] || 1.0;
+}
+
+export function maybeStartCivicEvent(sim) {
+  if (!sim.autonomous) return null;
+  if (!sim.culture) sim.culture = createCultureState();
+  if (!Array.isArray(sim.culture.eventHistory)) sim.culture.eventHistory = [];
+
+  if (sim.culture.activeEvent && sim.tick >= sim.culture.activeEvent.expiresTick) {
+    sim.culture.activeEvent = null;
+  }
+  if (sim.culture.activeEvent) return sim.culture.activeEvent;
+
+  const living = sim.citizens.filter((c) => c.alive);
+  if (living.length < 18) return null;
+
+  const soc = sim.society || {};
+  const p = sim.worldParams || {};
+  let eventId = 'science_symposium';
+  if ((soc.unrest ?? 0) >= 38 || (soc.polarization ?? 0) >= 55) {
+    eventId = 'civic_assembly';
+  } else if ((soc.gridStability ?? 94) < 82 || (soc.co2Ppm ?? 425) > 445) {
+    eventId = 'energy_summit';
+  } else if ((p.creativeSubsidy ?? 25) >= 30 || (p.culturalPlasticity ?? 1.0) >= 1.15 || sim.rng.chance(0.45)) {
+    eventId = 'arts_festival';
+  }
+
+  const skillKey = eventId === 'science_symposium' ? 'ai_science'
+    : eventId === 'energy_summit' ? 'engineering'
+      : 'civic_leadership';
+  const host = [...living].sort((a, b) => (b.skills?.[skillKey] || 0) - (a.skills?.[skillKey] || 0))[0] || living[0];
+
+  const event = {
+    id: eventId,
+    hostId: host.id,
+    hostName: host.name,
+    startTick: sim.tick,
+    expiresTick: sim.tick + 72,
+    year: sim.world.year,
+    day: sim.world.day,
+  };
+  sim.culture.activeEvent = event;
+  sim.culture.eventHistory.unshift(event);
+  if (sim.culture.eventHistory.length > 12) sim.culture.eventHistory.length = 12;
+
+  if (eventId === 'arts_festival') {
+    if (sim.rng.chance(0.5)) coinMeme(sim, host, 'social');
+    for (const c of living) {
+      if (c.mood) c.mood.valence = Math.max(-1, Math.min(1, (c.mood.valence || 0) + 0.05));
+    }
+  } else if (eventId === 'civic_assembly' && soc.unrest > 0) {
+    soc.unrest = Math.max(0, Math.round((soc.unrest - 4) * 10) / 10);
+  }
+
+  sim.logChronicle('social', 'sim.civicEventStarted', {
+    eventKey: eventId,
+    host: host.name,
+  });
+  return event;
 }

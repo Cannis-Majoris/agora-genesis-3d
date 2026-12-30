@@ -294,6 +294,27 @@ function buildObservations(sim, c) {
         fr: `pour l’instant j’avance à mon rythme pour ${goalFr} (${c.intent.steps || 0} ${(c.intent.steps || 0) === 1 ? 'essai' : 'essais'} déjà).`,
       });
   }
+  const ev = sim.culture?.activeEvent;
+  if (ev && sim.tick < ev.expiresTick) {
+    const evMapEn = {
+      science_symposium: 'the science symposium',
+      arts_festival: 'the arts festival',
+      civic_assembly: 'the civic assembly',
+      energy_summit: 'the energy summit',
+    };
+    const evMapFr = {
+      science_symposium: 'le symposium scientifique',
+      arts_festival: 'le festival des arts',
+      civic_assembly: 'l’assemblée civique',
+      energy_summit: 'le sommet énergétique',
+    };
+    const eEn = evMapEn[ev.id] || 'the plaza gathering';
+    const eFr = evMapFr[ev.id] || 'le rassemblement sur la place';
+    obs.push({
+      en: `${eEn} hosted by ${ev.hostName || 'a neighbor'} is drawing sharp minds to the square.`,
+      fr: `${eFr} animé par ${ev.hostName || 'un voisin'} attire des esprits vifs sur la place.`,
+    });
+  }
   obs.push({
     en: `at ${Math.round(w.temperature ?? 16)}°C ${tod.en}, small daily experiments teach more than grand speeches.`,
     fr: `à ${Math.round(w.temperature ?? 16)}°C ${tod.fr}, une petite expérience concrète m’apprend plus qu’un grand discours.`,
