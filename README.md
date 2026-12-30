@@ -4,7 +4,7 @@
 
 The main view restores a private world for this browser. **Shared world ↗** opens a separate read-only view. Static deployments replay elapsed time when opened. For continuous computation without visitors, run the included Node 24 server with persistent storage after building the project. See the [mode comparison, limits and setup](docs/mondes.md).
 
-Interactive 3D real-time emergent AI civilization simulator built with **Vite + Three.js** and a Vercel Node.js serverless endpoint (`/api/think`).
+Interactive 3D real-time emergent AI civilization simulator built with **Vite + Three.js** and a Vercel Node.js serverless endpoint (`/api/think`). Defaults to **English (`EN`)** with an always-visible instant **`EN | FR`** switcher in the top bar.
 
 - **Live Public App:** https://agora-genesis.vercel.app
 - **Source Repository:** https://github.com/Cannis-Majoris/agora-genesis-3d

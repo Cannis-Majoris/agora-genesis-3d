@@ -4,6 +4,7 @@ import { Simulation } from '../src/sim/simulation.js';
 import { evolveCitizen } from '../src/sim/inquiry.js';
 import { coverage, updateLab } from '../src/sim/adaptation.js';
 import { createVoices, spokenText } from '../src/render/voices.js';
+import { getLang, setLang } from '../src/i18n/index.js';
 
 function localPlanet() {
   const p = createPlanet(20261228);
@@ -89,9 +90,10 @@ p.cities[2].recordSpeech(p.cities[2].citizens[0],{rawText:'Distant'});
 p.directTalk(p.citizens[0].id,'Bonjour');
 assert.equal(heard.length, 1);
 assert.ok(!heard.includes('Distant'));
-const {reply} = p.directTalk(p.citizens[0].id,'Quel est votre plan pour le réseau électrique ?');
-assert.ok(reply.includes('solaire'));
-assert.equal(heard.at(-1),reply);
+assert.equal(getLang(), 'en');
+const {reply: enReply} = p.directTalk(p.citizens[0].id,'What is your plan for the power grid?');
+assert.ok(enReply.includes('solar'), enReply);
+assert.equal(heard.at(-1),enReply);
 
 // Mock the platform, keeping the real voice allocation, filters and queue.
 const spoken = [];
@@ -108,6 +110,11 @@ const host = {
   },
 };
 const radio = createVoices(() => {},host);
+assert.deepEqual(radio.voices().map(v => v.name),['Other']);
+setLang('fr');
+const {reply} = p.directTalk(p.citizens[0].id,'Quel est votre plan pour le réseau électrique ?');
+assert.ok(reply.includes('solaire'));
+assert.equal(heard.at(-1),reply);
 assert.deepEqual(radio.voices().map(v => v.name),['Local']);
 const first = { citizenId:'cit_1',kind:'social',rawText:'On vérifie ensemble ?' };
 const second = { citizenId:'cit_2',kind:'thought',rawText:'Et si ça marchait ?' };

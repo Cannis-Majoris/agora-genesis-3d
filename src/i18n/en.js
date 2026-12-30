@@ -22,6 +22,7 @@ export const en = {
     "retry": "Retry",
     "unconfirmed": "Action unconfirmed. Check the world after sync.",
     "progress": "Simulating all six cities",
+    "skip": "Open now",
     "advanced": "The cities advanced by {n} ticks while you were away.",
     "invalid": "Unreadable save preserved. Autosave suspended.",
     "unavailable": "Storage unavailable. Export your planet before leaving.",

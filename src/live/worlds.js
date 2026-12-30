@@ -1,6 +1,6 @@
 import { createPlanet, storePlanet } from '../sim/planet.js';
 import { localClock } from './local.js';
-import { AWAY_MS } from './clock.js';
+import { AWAY_MS, MAX_REPLICA_CATCHUP } from './clock.js';
 import { t } from '../i18n/index.js';
 import { el } from '../ui/dom.js';
 
@@ -37,21 +37,18 @@ async function observatory() {
     const date=Date.parse(response.headers.get('Date'));
     if (response.ok && Number.isFinite(date)) offset=date-Date.now();
   } catch { /* Offline replicas use the device clock. */ }
-  sim.limitTick = () => 96 + Math.max(0,Date.now()+offset-epoch)/AWAY_MS;
-  const target=()=>Math.floor(sim.limitTick());
+  const rawLimit = () => 96 + Math.max(0,Date.now()+offset-epoch)/AWAY_MS;
   try {
     const raw = await storePlanet(cacheKey);
     if (raw) {
       sim.deserialize(raw);
-      if (sim.cities[0].seed!==publicSeed || sim.tick>target() || sim.paused) sim.reset();
+      if (sim.cities[0].seed!==publicSeed || sim.tick>Math.floor(rawLimit()) || sim.paused) sim.reset();
     }
   } catch { sim.reset(); }
-  const label = el('p');
-  const dialog = el('dialog',{className:'life-replay'},[label]);
-  dialog.oncancel=e=>e.preventDefault();
-  document.body.append(dialog);
-  dialog.showModal();
-  sim.replaying=true;
+  const behind = Math.max(0, Math.floor(rawLimit()) - sim.tick);
+  const lag = behind > MAX_REPLICA_CATCHUP ? behind - MAX_REPLICA_CATCHUP : 0;
+  sim.limitTick = () => rawLimit() - lag;
+  const target=()=>Math.floor(sim.limitTick());
   let last=sim.tick;
   const cache=()=>{
     if (last!==sim.tick) {
@@ -60,15 +57,34 @@ async function observatory() {
     }
   };
   window.addEventListener('pagehide',cache);
-  while (sim.tick<target()) {
-    const until=performance.now()+24;
-    do { sim.step(); } while (sim.tick<target() && performance.now()<until);
-    label.textContent=t('life.progress')+' · '+sim.tick+' / '+target();
-    if (sim.tick-last>2000) cache();
-    await new Promise(resolve=>setTimeout(resolve,0));
+  const initialTarget = target();
+  if (sim.tick < initialTarget) {
+    const startTick = sim.tick;
+    const total = Math.max(1, initialTarget - startTick);
+    const label = el('p',{text:t('life.progress')});
+    const progress = el('progress',{max:total,value:0});
+    const backLink = el('a',{className:'btn btn-sm',href:'./',text:t('life.personal')});
+    const dialog = el('dialog',{className:'life-replay'},[label,progress,backLink]);
+    dialog.oncancel=e=>e.preventDefault();
+    document.body.append(dialog);
+    dialog.showModal();
+    sim.replaying=true;
+    try {
+      while (sim.tick<target()) {
+        const until=performance.now()+24;
+        do { sim.step(); } while (sim.tick<target() && performance.now()<until);
+        const curTarget = target();
+        progress.max = Math.max(1, curTarget - startTick);
+        progress.value = Math.min(progress.max, sim.tick - startTick);
+        label.textContent=t('life.progress')+' · '+sim.tick+' / '+curTarget;
+        if (sim.tick-last>2000) cache();
+        await new Promise(resolve=>setTimeout(resolve,0));
+      }
+    } finally {
+      dialog.remove();
+      sim.replaying=false;
+    }
   }
-  dialog.remove();
-  sim.replaying=false;
   setInterval(cache,60000);
   return mirror(sim,true);
 }

@@ -1,5 +1,5 @@
 import { openStorage } from '../sim/planet.js';
-import { AWAY_MS, elapsedSteps } from './clock.js';
+import { AWAY_MS, MAX_LOCAL_CATCHUP, elapsedSteps } from './clock.js';
 import { t } from '../i18n/index.js';
 import { el } from '../ui/dom.js';
 
@@ -58,28 +58,31 @@ export async function localClock(sim, toast) {
   async function resume() {
     if (busy) return;
     busy = true;
-    const steps = sim.paused ? 0 : elapsedSteps(Date.now(),hiddenAt);
+    const rawSteps = sim.paused ? 0 : elapsedSteps(Date.now(),hiddenAt);
+    const steps = Math.min(rawSteps, MAX_LOCAL_CATCHUP);
     if (steps) {
       // Run the real model in small slices. No missed-cycle shortcut, speech,
       // remote requests or mutation of the interactive speed/pause settings.
+      let skipped = false;
       const progress = el('progress',{max:steps,value:0});
       const label = el('p',{text:t('life.progress')});
-      const dialog = el('dialog',{className:'life-replay'},[label,progress]);
+      const skipBtn = el('button',{type:'button',className:'btn btn-sm',text:t('life.skip'),onClick:()=>{ skipped = true; }});
+      const dialog = el('dialog',{className:'life-replay'},[label,progress,skipBtn]);
       dialog.oncancel = e => e.preventDefault();
       document.body.append(dialog);
       dialog.showModal();
       sim.replaying = true;
       try {
-        for (let i=0; i<steps && !document.hidden;) {
+        for (let i=0; i<steps && !document.hidden && !skipped;) {
           const until = performance.now()+18;
           do {
             sim.step();
             hiddenAt += AWAY_MS;
             i++;
-          } while (i<steps && performance.now()<until);
+          } while (i<steps && !skipped && performance.now()<until);
           progress.value = i;
           label.textContent = t('life.progress')+' · '+i+' / '+steps;
-          if (i<steps) await new Promise(resolve => setTimeout(resolve,0));
+          if (i<steps && !skipped) await new Promise(resolve => setTimeout(resolve,0));
         }
         state.advanced = progress.value;
         if (!document.hidden) toast('life.advanced',{n:state.advanced});
