@@ -1,34 +1,34 @@
-# Laboratoire Agora Genesis 3D
+# Agora Genesis 3D — Research Lab
 
-Ce laboratoire distingue une étude rétrospective sur données électriques et une expérience de pensée sur des villes fictives. Les deux utilisent des calculs locaux, exportables et rejouables. Les données allemandes ne servent pas à étalonner les villes.
+The Research Lab separates two distinct workflows: a retrospective study on real historical electricity data and a controlled thought experiment on simulated cities. Both run locally in the browser (via Web Worker), export reproducible protocols, and replay deterministically from the CLI. The historical German dataset is **not** used to calibrate the simulated cities.
 
-## Première expérience en cinq minutes
+## First Experiment in Five Minutes
 
-1. Ouvrir **Laboratoire → Électricité**. Sur un ordinateur sans WebGL, ajouter `/?lab=energy` à l’adresse de base du déploiement.
-2. Choisir à l’avance une question et un indicateur principal. Par exemple, quelle répartition entre éolien et solaire réduit le 95ᵉ percentile du besoin résiduel journalier, à production ajoutée identique sur la période de réglage ?
-3. Garder les hypothèses initiales. L’ajout vaut 60 % de la demande moyenne de réglage et se répartit à parts égales entre éolien et solaire. La demande diminue de 5 %. Le stockage équivaut à huit heures de demande moyenne, avec un rendement aller-retour de 85 %.
-4. Consulter **Recherche de répartition** puis comparer les mois et les bilans. Exporter le protocole JSON avant de modifier les hypothèses.
-5. Pour une nouvelle évaluation indépendante, réserver une autre période que personne n’a utilisée pour choisir les paramètres. Ajuster le scénario après avoir lu ses résultats sur 2017 rend toute nouvelle comparaison sur 2017 exploratoire.
+1. Open **Research lab → Electricity**. On a device without WebGL, open `/?lab=energy` directly.
+2. Pick a question and primary metric before running. For example: *which wind/solar split minimizes the 95th percentile (P95) of daily residual demand for the same added generation during the training window?*
+3. Keep the default assumptions: added renewable generation equals **60%** of average training demand (50% wind / 50% solar), demand drops by **5%**, and storage holds **8 hours** of average demand at **85%** round-trip efficiency.
+4. Inspect **Split search**, monthly breakdowns, and energy balances. Export **JSON protocol** before tuning parameters.
+5. For any independent evaluation, hold out a new period not used during tuning. Adjusting settings after inspecting 2017 turns subsequent 2017 comparisons into exploratory analysis.
 
-### Exemple reproductible
+### Reproducible Worked Example
 
-Résultats calculés avec `npm run research:example` pour 2017. Le pourcentage éolien porte uniquement sur la production **ajoutée** au profil historique. La référence conserve la demande, le vent et le solaire historiques, sans stockage simulé. Le besoin résiduel est la demande que ces seules sources laissent à d’autres moyens de production, aux échanges ou à la flexibilité. Il ne correspond pas à des coupures observées.
+Results computed with `npm run research:example` on 2017. The wind share applies **only** to renewable output **added** on top of the historical profile. The baseline keeps historical demand, wind, and solar with zero simulated storage. Residual demand is the load left for dispatchable plants, imports, or flexibility — it does not represent observed blackouts.
 
-| Configuration | P95 journalier | Besoin total | Demande couverte |
+| Configuration | Daily P95 | Total residual demand | Demand covered |
 | --- | ---: | ---: | ---: |
-| Référence | 1 403,8 GWh | 366,19 TWh | 27,45 % |
-| Ajout à 50 % éolien | 922,0 GWh | 62,22 TWh | 87,02 % |
-| Ajout à 65 % éolien | 898,0 GWh | 63,82 TWh | 86,69 % |
+| Baseline | 1,403.8 GWh | 366.19 TWh | 27.45% |
+| +60% added (50% wind) | 922.0 GWh | 62.22 TWh | 87.02% |
+| +60% added (65% wind) | 898.0 GWh | 63.82 TWh | 86.69% |
 
-Le mix sélectionné sur 2015–2016 abaisse le P95 d’environ 24 GWh en 2017 par rapport à la répartition à parts égales. Il augmente pourtant le besoin annuel d’environ 1,60 TWh. Le classement dépend donc de l’objectif. Les volumes d’énergie ajoutés ne sont égaux que sur les jours de réglage. Ce calcul ne compare ni les coûts ni deux capacités installées identiques.
+The mix selected on 2015–2016 lowers 2017 daily P95 by roughly **24 GWh** relative to an equal 50/50 split, while increasing total annual residual demand by roughly **1.60 TWh**. Rankings depend on the chosen objective. Added generation volumes are equalized only over the training window, and neither costs nor identical nameplate capacities are compared.
 
-### Provenance et qualité des données
+### Data Provenance & Quality
 
-- [Open Power System Data, Time series, version du 30 juin 2018](https://doi.org/10.25832/time_series/2018-06-30). La [documentation des variables](https://data.open-power-system-data.org/time_series/2018-06-30/) identifie la charge ENTSO-E et la production issue des opérateurs allemands.
-- [Agrégation de Jennifer Walker](https://github.com/jenfly/opsd/blob/e62374961f90a1accced6d2bbca5afe7f9e05045/time-series-preprocessing.ipynb) et [fichier source](https://github.com/jenfly/opsd/blob/e62374961f90a1accced6d2bbca5afe7f9e05045/opsd_germany_daily.csv). Les séries horaires sont agrégées par jour UTC, avec au moins 24 valeurs et conversion en GWh. Des estimations peuvent exister en amont.
-- [Copie locale](../public/research/germany.csv) de 1 096 jours consécutifs du 1ᵉʳ janvier 2015 au 31 décembre 2017, arrondie à cinq décimales. Aucune interpolation par Agora. Voir [attribution et licence du dépôt source](../public/research/NOTICE.txt). Les chiffres décrivent cette archive historique, sans prétention à représenter les conditions actuelles.
+- [Open Power System Data — Time Series (2018-06-30 release)](https://doi.org/10.25832/time_series/2018-06-30). The [variable documentation](https://data.open-power-system-data.org/time_series/2018-06-30/) identifies ENTSO-E load and generation reported by German transmission system operators.
+- [Jennifer Walker's preprocessing notebook](https://github.com/jenfly/opsd/blob/e62374961f90a1accced6d2bbca5afe7f9e05045/time-series-preprocessing.ipynb) and [source CSV](https://github.com/jenfly/opsd/blob/e62374961f90a1accced6d2bbca5afe7f9e05045/opsd_germany_daily.csv). Hourly series are aggregated by UTC day (minimum 24 values) and converted to GWh. Upstream estimates may be present.
+- [Local copy](../public/research/germany.csv): **1,096 consecutive days** from `2015-01-01` to `2017-12-31`, rounded to 5 decimal places with no interpolation by Agora. See [source attribution and license](../public/research/NOTICE.txt).
 
-Pour importer une série locale, utiliser une ligne par journée consécutive, en ordre croissant. Conserver les mêmes zones géographiques, unités et conventions de temps pour les trois colonnes. Si la source exprime une puissance moyenne en MW, multiplier chaque valeur par la durée de son intervalle en heures et diviser par 1 000 avant de sommer en GWh. Vérifier les jours incomplets et les changements d’heure avant import.
+To import your own local CSV, provide one row per consecutive ascending date using matching geography, units, and time conventions across all three numeric columns. If your source reports average power in MW, multiply each interval by its duration in hours and divide by `1,000` before summing to GWh.
 
 ```csv
 date,demand_gwh,wind_gwh,solar_gwh
@@ -36,59 +36,59 @@ date,demand_gwh,wind_gwh,solar_gwh
 2015-01-02,1300.88400,603.55800,7.75800
 ```
 
-Le fichier complet doit avoir 90 à 5 000 jours, au plus 1 Mo, avec une virgule ou un point-virgule comme séparateur. Les décimales françaises sont acceptées avec le point-virgule. Les dates absentes ou en double, cellules vides, demandes nulles et valeurs négatives sont rejetées. Les deux productions doivent avoir une moyenne positive pendant le réglage. Une erreur laisse la dernière série valide à l’écran. Le traitement se fait dans le navigateur. Le JSON exporté inclut les observations importées, à vérifier avant partage.
+Validation limits: **90 to 5,000 days**, max **1 MB**, comma or semicolon delimiter (French decimal commas accepted with semicolons). Missing or duplicate dates, empty cells, zero demand, and negative values are rejected safely — the previous valid dataset remains active and all parsing happens strictly client-side with pure text DOM rendering (zero HTML injection). Exported JSON protocols include imported observations, so review before sharing.
 
-### Méthode énergétique
+### Energy Model Method
 
-Le [moteur](../src/research/energy.js) réserve les deux premiers tiers des jours, arrondis à l’entier le plus proche, au réglage. La fin est gardée pour l’évaluation chronologique. Les 731 jours de réglage de l’exemple incluent le 29 février 2016. Les 365 jours suivants servent au test.
+The [energy engine](../src/research/energy.js) assigns the first two-thirds of days (rounded to the nearest integer) to training and holds out the final third for chronological evaluation (731 training days including `2016-02-29`, followed by 365 evaluation days in the default dataset).
 
-Les variables D, W et S désignent les moyennes journalières de demande, d’éolien et de solaire sur la période initiale. Avec un ajout relatif r et une part éolienne f exprimés en fractions, les facteurs multiplicatifs fixes sont 1 + r f D / W et 1 + r (1 − f) D / S. La capacité utile vaut D × heures / 24. Ces hypothèses conservent les formes des profils historiques. La réduction de demande s’applique uniformément à tous les jours.
+Let `D`, `W`, and `S` be the daily means of demand, wind, and solar during training. Given relative addition `r` and wind fraction `f`, scaling factors are `1 + r·f·D/W` and `1 + r·(1−f)·D/S`. Usable storage capacity equals `D × hours / 24`. Demand reduction scales every day uniformly.
 
-Le stock démarre vide à chaque période indépendante. Chaque jour, la production couvre d’abord la demande. Les excédents chargent la batterie, avec les pertes comptées à la charge. L’énergie disponible est intégralement mobilisable au prochain déficit. Le stock reste compris entre zéro et la capacité utile. Il passe d’un mois au suivant. Le stock final n’est pas crédité comme demande couverte.
+Storage starts empty at the beginning of each independent period. Surpluses charge storage (losses charged on input) and stored energy covers subsequent deficits. State of charge remains bounded between `0` and capacity, carries across months, and ending storage is never credited as served demand.
 
-Le bilan quotidien vérifié dans les tests est le suivant.
+Verified daily balance invariant:
 
 ```text
-production + stock initial + besoin résiduel
-= demande ajustée + stock final + pertes + excédent non stocké
+generation + starting_storage + residual_demand
+= adjusted_demand + ending_storage + charging_losses + curtailment
 ```
 
-Le moteur examine 21 parts éoliennes de 0 à 100 % par pas de 5 points. Le P95 le plus faible en réglage détermine le mix retenu. En cas d’égalité, la première part rencontrée est conservée. Le code calcule les percentiles par interpolation linéaire entre les observations triées, à la position (n − 1) p en partant de zéro.
+The sweep tests **21 wind shares** from `0%` to `100%` in 5-point increments and picks the lowest training P95 (ties keep the first encountered share). Percentiles use linear interpolation between sorted observations at zero-based index `(n − 1)·p`.
 
-Le test de prévision compare chaque demande réelle du jour J à deux estimations formées uniquement avec le passé. La première reprend J−7. La seconde moyenne J−7, J−14, J−21 et J−28. En 2017, les erreurs absolues moyennes valent respectivement **54,10 et 60,39 GWh par jour**. Cette comparaison porte sur la demande. Le scénario énergétique utilise les profils réalisés du jour, ce qui en fait une analyse rétrospective.
+The demand forecast check compares each actual day `D` against two strictly past-only rules:
+- Naive rule (`D−7`): **54.10 GWh/day** MAE on 2017.
+- Four-week average (`D−7, D−14, D−21, D−28`): **60.39 GWh/day** MAE on 2017.
 
-Cette granularité masque les pointes horaires et le décalage entre le soleil de midi et la demande du soir. Les puissances de charge et décharge, les réseaux, les échanges, les prix, les coûts et les contraintes de construction ne sont pas modélisés. Pour une étude de dimensionnement, il faudrait des données horaires, d’autres années, des contraintes physiques et une validation indépendante.
+Daily aggregation hides hourly peaks, evening ramps, power-rating limits, transmission constraints, prices, costs, and build-out lead times. Real grid sizing requires hourly multi-year data and physical network modeling.
 
-## Expérience de politique publique
+## Public Policy Experiment
 
-Ouvrir **Laboratoire → Politiques publiques** ou `/?lab=policy`. Le [moteur de comparaison](../src/research/policy.js) reprend la latitude, le profil, le plafond et les paramètres sélectionnés pour la ville. Chaque répétition reconstruit 48 fondateurs. Elle ne copie aucune conversation ni le vécu de la partie. Les villes expérimentales sont isolées des échanges planétaires et des modèles de langage distants.
+Open **Research lab → Public policy** or `/?lab=policy`. The [policy engine](../src/research/policy.js) inherits the selected city's latitude, profile, population cap, and parameters. Each pair reconstructs 48 founders from scratch (no conversation history or live state is copied) and runs completely isolated from inter-city trade and remote LLMs.
 
-Chaque paire utilise une graine de départ incrémentée de un. La création applique en plus le décalage propre à la ville. Après 64 cycles communs, le moteur copie l’état et les générateurs aléatoires. Le témoin A continue sans intervention. Une seule variable change dans B, sans alerte artificielle pour les habitants. Les trajectoires peuvent ensuite consommer les tirages dans un ordre différent. Un cycle ne représente pas une période économique réelle.
+After **64 shared burn-in ticks**, state and PRNGs are cloned identically: control `A` continues unchanged while variant `B` alters **one parameter** silently (up to **64 pairs × 1,920 ticks**, cancellable in the Web Worker). CSV exports contain one row per pair every 16 ticks (`_a`, `_b`, `_delta = B − A`). P10 and P90 summarize cross-seed variability inside the model rather than confidence intervals over real human populations.
 
-Les neuf paramètres couvrent automatisation, redistribution, fiscalité, taux d’intérêt, logement, énergie, rareté, apprentissage et natalité. Chaque export CSV contient une ligne par paire et par relevé, du cycle 0 au dernier cycle par pas de 16. Les colonnes suffixées `_a`, `_b` et `_delta` décrivent le témoin, la variante et B − A. Les deux moyennes et les percentiles P10 et P90 des écarts appariés décrivent la variabilité liée aux graines. Ces percentiles ne constituent pas un intervalle de confiance sur une population réelle.
-
-| Indicateur | Définition dans le modèle |
+| Metric | Definition inside the model |
 | --- | --- |
-| Production, dette, tensions, stabilité du réseau | Indices internes sans conversion en euros ni en mesures physiques |
-| Chômage et inflation | Taux du moteur macroéconomique, exprimés en pourcentage. Les écarts sont en points |
-| Gini | Inégalités de patrimoine entre tous les habitants vivants, de 0 à 1 |
-| Patrimoine adulte P10 | Valeur au rang supérieur de 10 % des adultes triés par patrimoine, en unités internes |
-| Population et découvertes | Habitants vivants et technologies découvertes à la date du relevé |
+| Output, debt, unrest, grid stability | Internal dimensionless indices (not physical units or currency) |
+| Unemployment & inflation | Macroeconomic percentages (deltas in percentage points) |
+| Gini | Wealth inequality among all living citizens (`0` to `1`) |
+| Adult wealth P10 | 10th percentile adult wealth in internal units |
+| Population & discoveries | Living residents and unlocked technologies at snapshot tick |
 
-Le scénario par défaut compare 38 % à 65 % d’automatisation à Agora, sur huit paires et 320 cycles avec la graine 20261228. Les [équations économiques](../src/sim/society.js) attribuent directement à l’automatisation un effet sur la productivité et le déplacement d’emplois. Le résultat illustre ces hypothèses. Il ne permet pas de prédire l’effet de l’IA sur l’emploi réel. Changer les hypothèses, répéter sur d’autres villes, augmenter le nombre de paires et comparer à des séries observées seraient des étapes préalables à une éventuelle utilisation empirique.
+The default study compares `38%` vs. `65%` automation in **Agora** over 8 pairs × 320 ticks (`seed 20261228`). Because the [economic equations](../src/sim/society.js) explicitly couple automation to productivity and job displacement, results illustrate model assumptions rather than empirical predictions.
 
-## Reproduire et contrôler
+## Reproducing & Auditing
 
-Avec Node.js 24 et le même commit que l’expérience, exécuter les commandes suivantes à la racine du dépôt.
+Using the same Git commit, run:
 
 ```bash
 npm ci
 npm run test:research
 npm run research:example
-npm run research:replay -- chemin/vers/agora-energy.json
-npm run research:replay -- chemin/vers/agora-policy.json
+npm run research:replay -- path/to/agora-energy.json
+npm run research:replay -- path/to/agora-policy.json
 ```
 
-Les deux dernières commandes utilisent les fichiers obtenus via **Protocole JSON**. L’outil recalcule les résultats à partir des entrées et échoue s’ils diffèrent. Pour la série fournie, il compare aussi les observations à la copie du dépôt. Archiver le commit, les versions du navigateur et de Node.js, le protocole et le CSV ensemble. Une reproduction numérique ne valide pas les hypothèses scientifiques.
+`research:replay` recomputes the entire experiment from exported inputs and fails if results diverge (for Germany 2015–2017 it also validates observations against `public/research/germany.csv`).
 
-Pour le contrôle en navigateur, installer Playwright pour Python et Chromium, lancer `npm run build` puis `npm run preview`. Dans un deuxième terminal, exécuter `python scripts/verify-research.py`. La variable facultative `CHROME_PATH` désigne un exécutable local. Ce test contrôle deux rejeux, les imports, l’annulation, le format mobile et la suspension de l’horloge 3D.
+For browser testing with Playwright and Chromium: build (`npm run build`), start `npm run preview`, and run `python3 scripts/verify-research.py`.

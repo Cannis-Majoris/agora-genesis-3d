@@ -328,6 +328,34 @@ def main():
             page.wait_for_function("t => window.__AGORA_DEBUG__.getSnapshot().tick > t", arg=lab_tick_open, timeout=10000)
 
             snap_final = page.evaluate("() => window.__AGORA_DEBUG__.getSnapshot()")
+            # Verify Personal World automatic persistence on reload (never restarts from tick 0)
+            page.wait_for_timeout(2900)
+            pre_reload = page.evaluate("() => window.__AGORA_DEBUG__.getSnapshot()")
+            assert pre_reload["tick"] > 50, f"Expected advanced tick before reload, got {pre_reload['tick']}"
+            page.reload(wait_until="domcontentloaded", timeout=20000)
+            page.wait_for_function("() => !!window.__AGORA_DEBUG__", timeout=15000)
+            page.wait_for_timeout(400)
+            post_reload = page.evaluate("() => window.__AGORA_DEBUG__.getSnapshot()")
+            assert post_reload["seed"] == pre_reload["seed"], (
+                f"Personal World seed changed after reload: {pre_reload['seed']} -> {post_reload['seed']}"
+            )
+            assert post_reload["tick"] >= pre_reload["tick"] - 30, (
+                f"Personal World tick rolled back too far after mid-flight 25x reload: {pre_reload['tick']} -> {post_reload['tick']}"
+            )
+            # Also verify exact tick persistence when paused
+            page.click("#btn-pause")
+            page.wait_for_timeout(600)
+            paused_snap = page.evaluate("() => window.__AGORA_DEBUG__.getSnapshot()")
+            assert paused_snap["paused"] is True
+            page.reload(wait_until="domcontentloaded", timeout=20000)
+            page.wait_for_function("() => !!window.__AGORA_DEBUG__", timeout=15000)
+            page.wait_for_timeout(400)
+            resumed_snap = page.evaluate("() => window.__AGORA_DEBUG__.getSnapshot()")
+            assert resumed_snap["paused"] is True, "Paused state lost on reload"
+            assert resumed_snap["seed"] == paused_snap["seed"], "Seed changed on paused reload"
+            assert resumed_snap["tick"] == paused_snap["tick"], (
+                f"Exact paused tick not preserved on reload: {paused_snap['tick']} -> {resumed_snap['tick']}"
+            )
             ctx.close()
 
             # ---- Shared World (/?world=shared) observation-only verification ----
@@ -364,6 +392,15 @@ def main():
             spage.click("#btn-lang-toggle")
             spage.wait_for_timeout(150)
             assert spage.evaluate("() => window.__AGORA_DEBUG__.getSnapshot().lang") == "en"
+            # Verify Shared World resumes from cache on reload without resetting to tick 0
+            spage.reload(wait_until="domcontentloaded", timeout=20000)
+            spage.wait_for_function("() => !!window.__AGORA_DEBUG__", timeout=30000)
+            spage.wait_for_timeout(300)
+            ssnap2 = spage.evaluate("() => window.__AGORA_DEBUG__.getSnapshot()")
+            assert ssnap2["clock"]["shared"] is True
+            assert ssnap2["tick"] >= ssnap["tick"], (
+                f"Shared World tick rolled back on reload: {ssnap['tick']} -> {ssnap2['tick']}"
+            )
             sctx.close()
 
             # ---- Mobile 390x844 ----
@@ -400,6 +437,8 @@ def main():
         print("Playwright verification PASSED (desktop 1366x768 + shared world + mobile 390x844).")
         print(json.dumps({
             "tickAdvanced": f"{snap1['tick']} -> {snap2['tick']}",
+            "personalReloadPersisted": f"{pre_reload['tick']} -> {post_reload['tick']} (seed={post_reload['seed']})",
+            "sharedReloadPersisted": f"{ssnap['tick']} -> {ssnap2['tick']}",
             "livingCount": snap2["livingCount"],
             "globalPopulation": snap2["globalPopulation"],
             "citizensMoved": moved,

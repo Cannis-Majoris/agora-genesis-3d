@@ -444,7 +444,7 @@ export class Simulation {
     };
     this.world.monoliths.push(monolith);
     this.logChronicle('anomaly', 'sim.monolithInspect', {
-      name: 'Observateur',
+      observerKey: 'observer',
       pct: '—',
     });
     if (!this.autonomous) for (const c of this.citizens) {

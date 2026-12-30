@@ -27,7 +27,7 @@ export const fr = {
     "invalid": "Sauvegarde illisible et préservée. Enregistrement auto suspendu.",
     "unavailable": "Stockage indisponible. Exporte ta planète avant de partir.",
     "conflict": "Un autre onglet a enregistré le monde. Exporte ta copie ou recharge.",
-    "details": "Reprise automatique ici. Après fermeture, chaque tranche de 30 secondes est rejouée au retour. La pause arrête aussi cette progression.",
+    "details": "Enregistrement automatique continu toutes les quelques secondes dans ce navigateur. Onglet masqué ou fermé, la planète continue d’avancer d’un cycle toutes les 5 secondes et rattrape au retour. La pause arrête aussi cette progression.",
     "hosted": "Le serveur conserve ce monde, y compris les dialogues. Le cookie de ce navigateur donne accès à ta partie. Hors connexion, la planète avance d’un cycle toutes les 30 secondes, sauf en pause."
   },
   research: researchLabels(0),
@@ -171,6 +171,7 @@ export const fr = {
     apply: 'Appliquer',
     send: 'Envoyer',
     confirm: 'Confirmer',
+    observer: 'Observateur',
     none: 'Aucun',
     unknown: 'Inconnu',
     yes: 'Oui',

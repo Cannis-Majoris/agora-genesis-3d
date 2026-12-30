@@ -27,7 +27,7 @@ export const en = {
     "invalid": "Unreadable save preserved. Autosave suspended.",
     "unavailable": "Storage unavailable. Export your planet before leaving.",
     "conflict": "Another tab saved this world. Export your copy or reload.",
-    "details": "Automatic resume here. After closing, one tick per 30 seconds is replayed on return. Pausing also stops this progress.",
+    "details": "Saved automatically every few seconds in this browser. While hidden or closed, one tick per 5 seconds runs continuously and catches up on return. Pausing also stops offline progress.",
     "hosted": "The server stores this world including chats. This browser cookie grants access. While away, one tick runs every 30 seconds unless paused."
   },
   research: researchLabels(1),
@@ -171,6 +171,7 @@ export const en = {
     apply: 'Apply',
     send: 'Send',
     confirm: 'Confirm',
+    observer: 'Observer',
     none: 'None',
     unknown: 'Unknown',
     yes: 'Yes',

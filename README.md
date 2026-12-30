@@ -1,66 +1,165 @@
 # Agora Genesis
 
-**[Monde personnel, fenêtre commune et serveur autonome](docs/mondes.md)**
-
-The main view restores a private world for this browser. **Shared world ↗** opens a separate read-only view. Static deployments replay elapsed time when opened. For continuous computation without visitors, run the included Node 24 server with persistent storage after building the project. See the [mode comparison, limits and setup](docs/mondes.md).
-
-Interactive 3D real-time emergent AI civilization simulator built with **Vite + Three.js** and a Vercel Node.js serverless endpoint (`/api/think`). Defaults to **English (`EN`)** with an always-visible instant **`EN | FR`** switcher in the top bar.
+Interactive **3D real-time emergent AI civilization simulator** modeling six interconnected cities, autonomous citizen intentions, 2026+ macroeconomic and ecological feedbacks, epistemic awakening, individualized live browser voices, and a reproducible Web Worker research laboratory.
 
 - **Live Public App:** https://agora-genesis.vercel.app
+- **Shared World (Read-Only Spectator):** https://agora-genesis.vercel.app/?world=shared
+- **Standalone Research Lab (No WebGL Needed):** https://agora-genesis.vercel.app/?lab=energy · https://agora-genesis.vercel.app/?lab=policy
 - **Source Repository:** https://github.com/Cannis-Majoris/agora-genesis-3d
+- **Detailed Guides:** [Worlds & 24/7 Continuity](docs/worlds.md) · [Research Lab Methods & Data Attribution](docs/research.md)
 
-## Research lab
+Defaults to **English (`EN`)** with an always-visible instant **`EN | FR`** toggle in the top bar (desktop and mobile) that translates every panel, dialog, banner, chart, and voice language without resetting the simulation.
 
-Select **Research lab** (**Laboratoire**) in the top rail. For a lightweight view without WebGL, use `/?lab=energy` or `/?lab=policy` on this deployment. The standalone lab uses initial city settings. Opening from a running game copies its current controls and suspends the 3D clock during the experiment.
+---
 
-- **Electricity** compares wind, solar, demand reduction and storage on historical daily totals. Import a local CSV or use the included 2015–2017 German data. Compare held-out residual demand and two forecasting rules.
-- **Public policy** compares isolated copies of six fictional city profiles. Change a single parameter across matched runs and examine the variation in ten outcomes. The model's social rules are hypothetical.
-- **Reproduction** exports daily data or paired trajectories to CSV and a self-contained experiment to JSON. Run `npm run research:replay -- path/to/agora-policy.json` in the same revision to recompute the full result.
+## World Modes & 24/7 Continuity
 
-Read the [methods, assumptions and worked example](docs/research.md) and [data attribution](public/research/NOTICE.txt) before interpreting results. Repeated observation of a test period can bias subsequent choices.
+| Mode | URL | Who Controls It | Persistence & 24/7 Behavior |
+| --- | --- | --- | --- |
+| **Personal World** | `/` | You (private per browser profile) | Auto-saved continuously to IndexedDB every **2.5 seconds** (plus on edits, tab hide, `pagehide`, and `beforeunload`) with a synchronous `localStorage` clock heartbeat. While hidden, a background interval advances all six cities once every **5 seconds**. When you reopen the app after closing it, elapsed time catches up automatically at 1 tick per 5 seconds (capped at 2,880 ticks per visit with an **Open now** skip button). Pausing also stops offline progress. |
+| **Shared World** | `/?world=shared` | Read-only spectator (`body.observing`) | Deterministic public UTC world (`seed 738394821`, tick `96` at `2026-12-30T06:00:00Z`, 1 tick per **30 seconds**). Cached immediately after catch-up, every 10 seconds, and on tab hide so reloading resumes right where you left off instead of starting from tick 0. Clock jitter (±12 ticks) never wipes the cache. Mutation controls (`+ Topic`, `Laws`, `Save`, speed/pause, god tools, direct talk) are locked. |
+| **Self-Hosted Always-On Server** | `npm start` (`http://127.0.0.1:8080/`) | Private per cookie + shared spectator (`/?world=shared`) | Optional Node.js 24 + built-in SQLite (`node:sqlite`) backend that executes every world **live 24/7 with zero open browsers**, validates commands server-side, and sends compressed checkpoints. No paid services or external databases required. |
 
-## Planetary lab
+> **Important note on static hosting:** Vercel serves the static frontend and stateless `/api/think` endpoint — no background daemon runs inside Vercel while all browsers are closed. Browser-based Personal World continuity uses continuous saving + automatic background/offline catch-up; Shared World uses the shared UTC epoch + IndexedDB checkpointing. For a live daemon running continuously with zero open browsers, run `npm start` on your own machine or server (see [docs/worlds.md](docs/worlds.md)).
 
-- Select **Planet** (**Planète**, shortcut **G**) and pick a city to inspect or enter it. All six cities continue to evolve while you explore. The initial population is 288, with 48 residents per city. The default local birth cap is 96, adjustable up to 128. Speed controls and pause apply to the entire planet. The 25× setting is a target that depends on the device.
-- In the live feed, enable **Voice** (**Voix**) or use the listen button on a resident's profile. The **≡** menu filters thoughts and dialogue by speaker and lets you test a voice, volume and rate. Voice output starts on user interaction. Speech synthesis uses browser voices in the interface language. Local voices are selected by default. Allowing online voices can send spoken text to the device's speech provider. Captions and replay remain available. At high simulation speeds, the live queue drops stale lines and prioritizes direct replies. Thoughts are simulated reflections.
-- Use **P** → **Planet** in a city to tune learning speed, outcome memory, exploration, reflection, prototyping, trade, research sharing and births. Residents learn bounded action scores from the outcomes of their own activities in wet and dry weather. They may explore other high-scoring choices when basic needs are met. This updates local decision-making rather than training a language model. Only the active city can enqueue external LLM requests. Choose **LOCAL** for repeatable experiments without the remote model.
-- Each city tests solar, wind and storage allocations against hourly demand over 48 simulated hours. The first day warms up the battery. A design must outperform the current plan in a trial and a second validation scenario. The atlas compares the adopted plan and a fixed 10/1/1 baseline under the same conditions. Season, weather, population and computing load affect the comparison. Gains affect grid stability by up to five points. Cities can trade resources, share discoveries and re-test imported designs every 48 ticks.
-- This is a fictional planet with six separate urban simulations. The globe, climate, time scale and energy challenge are simplified models. They have not been calibrated for real-world forecasts.
-- Manual and automatic saves use separate IndexedDB slots on the same origin. Export JSON to move between deployments. Version 5 contains the whole planet. Legacy single-city saves (v1–4) become Agora, with five newly initialized cities.
+---
 
-## Honest Cognitive Scope
-Citizens do **not** have real consciousness. Cognition is modeled explicitly through:
-- Utility-based state machines, multi-step planning, and 24/7 chronotype scheduling (`early`, `day`, `night`)
-- Persistent needs, personality traits, skills, lineages, wealth inheritance, and generational evolution (`EVOLUTION_THRESHOLDS = [0, 50, 180, 520, 1400]`) with logistic IQ saturation
-- Systemic 2026+ feedback loops: energy–compute coupling (datacenter rebound), sovereign debt service & fiscal stress, dependency ratios, opportunity costs on statutory laws, and an open-economy interface
-- Episodic memory streams, peer-to-peer debates, live real-time speech feed (`#live-speech-panel`), and optional browser-native Web Speech API voice listening
-- Provisional 24/7 inquiry engine across `philosophical`, `psychological`, `scientific`, and `moral` domains with refutations spawning Level-2 emergent inquiries
-- Epistemic model (`worldUnderstanding`, `anomalyCount`, `simulationSuspicion`, Bayesian log-odds) updated by verifiable triggers, changepoint audits, false-positive splits (`conspiracist` vs `empiricist`), active reverse-Turing perturbation tests, non-violent boycotts, `epistemic_constitution_act`, and upward Parliament petitions (`ACCEPT` / `IGNORE`)
-- Optional cost-controlled LLM reasoning layer (`/api/think`) restricted to inflection points with compressed generational `digest` Micro-RAG and client-side semantic caching (falling back silently to the local cognitive engine)
+## Everything You Can Do (User Guide)
 
-## Local Development & Verification
+### 1. Navigate the 3D City & Keyboard Shortcuts
+- **Orbit:** Left-drag · **Pan:** Right-drag or Shift + drag · **Zoom:** Mouse wheel / pinch · **Inspect:** Click any citizen, building, or monolith.
+- **Speed Controls:** Pause or run at `1×`, `2×`, `5×`, `10×`, or `25×` across all six cities simultaneously (speed `25×` is a target dependent on device CPU).
+
+| Key | Action |
+| --- | --- |
+| `Space` | Pause / Resume simulation (ignored in Shared World) |
+| `1` – `5` | Switch simulation speed (`1×`, `2×`, `5×`, `10×`, `25×`) |
+| `G` | Toggle the 3D **Planetary Atlas** globe |
+| `T` | Open **Real-World Topic Studio** (`+ Topic`) |
+| `P` | Open **Hidden Architect Parameters** (`Laws`) |
+| `L` | Cycle analytical visual lenses (`Standard`, `Social`, `Epistemic`, `Economic`) |
+| `M` | Toggle city ambient sound / rail audio focus |
+| `R` | Reset 3D camera framing |
+| `Esc` | Close active atlas / modal / overlay |
+
+### 2. Planetary Atlas — Six Simultaneous Cities (`G`)
+Every city runs its own full simulation, regional climate, solar timezone, economy, citizens, and energy grid prototype in parallel — **288 starting residents** (48 per city), scaling up to **768** globally (adjustable local cap `48–128`):
+
+| City | Coordinates | Default Profile | Focus |
+| --- | --- | --- | --- |
+| **Agora** | `38°N, 12°E` | `contemporary_2026` | Balanced 2026+ society & policy baseline |
+| **Nyota** | `12°S, 44°E` | `post_scarcity` | High-abundance, clean-energy transition |
+| **Solis** | `19°N, 74°W` | `climate_crisis` | Warming pressure & grid resilience |
+| **Nivalis** | `64°N, 28°W` | `ai_singularity` | High automation & compute load |
+| **Kaori** | `34°N, 137°E` | `stagflation_crisis` | Inflation, debt service, and housing strain |
+| **Aster** | `44°S, 154°W` | `algorithmic_dystopia` | High polarization, noise, and surveillance |
+
+Cities automatically **exchange surplus resources** (`food`, `ore`, `stone`, `wood`), **diffuse open-science technology**, and **share/re-test 48-hour solar/wind/storage grid designs** every 48 ticks.
+
+### 3. Citizens, Autonomous Intentions & Live Voices
+Click any resident in the 3D world (or from the speech feed) to open the **Inspector**:
+- **Needs, traits & lineage:** energy, hunger, shelter, wealth, curiosity, empathy, skepticism, ideology, faction, IQ (logistic saturation), evolution tier (`1–5`), and generational inheritance.
+- **Autonomous intentions & learning:** every resident picks a measurable goal (*Regain balance*, *Build connections*, *Develop skills*, *Grow savings*), persists across actions, interrupts for emergencies, and updates wet/dry action scores from outcomes. The Inspector shows the active goal, attempted actions, previous trials, and goal contribution score.
+- **Direct Talk & Whispers:** chat directly with a resident or send a subtle whisper (in Personal World). All user input is rendered strictly via pure DOM text nodes (zero `innerHTML`).
+- **Live Speech Feed & Individualized Voices:** enable **Voice** in the live feed panel or click **Listen** on a resident's profile to hear thoughts and dialogue using native browser `speechSynthesis` voices matched to the active UI language (`EN` or `FR`, local voices preferred by default, throttled automatically at `25×` speed, silent graceful fallback if unavailable). Use the `≡` menu to filter by speaker/channel and tune rate and volume.
+
+### 4. Real-World Topic Studio (`+ Topic` / `T`)
+Inject any custom real-world question or dilemma (policy, science, ethics, technology, economics) into the active city. Under the **Simulation Veil**, citizens treat it as an organic issue inside their own lived world — debating stances, archiving treatises, and synthesizing proposals without being told they live in a simulation.
+
+### 5. Hidden Architect Parameters (`Laws` / `P`)
+Tune **29 systemic variables** across 6 tabs without breaking the fourth wall — plus trigger **6 scenario presets** and **macro shocks**:
+- **Macroeconomy:** `taxRate`, `interestRate`, `ubiLevel`, `automationRate`, `housingPressure`
+- **Climate & Energy:** `carbonSensitivity`, `cleanEnergyYield`, `resourceScarcity`, `solarCycleScale`
+- **Information & Governance:** `algoPolarization`, `misinfoNoise`, `surveillanceLevel`, `ruleOfLawStrength`
+- **Cognition & Free Will:** `cognitiveMultiplier`, `freeWillAutonomy`, `empathyBaseline`, `medicalLongevity`
+- **Immersion & Veil:** `simulationVeil`, `collectiveFocus`, `ideaDiffusionRate`, `curiosityDrive`
+- **Planetary:** `learningRate`, `experienceWeight`, `exploration`, `reflectionRate`, `prototypeBudget`, `tradeCapacity`, `openScience`, `birthRate`
+
+**7 Statutory Laws** debated and voted on in Parliament: `progressive_wealth_tax`, `universal_basic_income`, `ai_alignment_act`, `carbon_pricing_act`, `housing_cap_law`, `digital_rights_charter`, and `epistemic_constitution_act` (redundant telemetry archiving & periodic statistical audits).
+
+### 6. Observer God Tools & Analytical Lenses
+From the bottom toolbar (Personal World only):
+- **Spawn Resources** (`food`, `wood`, `stone`, `ore`)
+- **Trigger Weather** (clear, rain, storm, drought, heatwave) or ecological pulse
+- **Drop Monolith** (creates an unexplained anomaly that high-curiosity citizens investigate)
+- **Whisper** to the selected resident
+- **Analytical Lenses (`L`)** to overlay social, epistemic, or economic state directly on the 3D scene
+- **Adjust Population Cap** (`48–128` per city)
+
+### 7. Chronicle, Tech Tree, 24/7 Inquiries & Upward Petitions
+Open the **Chronicle** drawer to browse:
+- **22-Node Tech Tree** spanning physical, social, energy, and computational eras
+- **Archive of Treatises & Memes** with compressed generational digests and citations
+- **24/7 Inquiry Engine** across `philosophical`, `psychological`, `scientific`, and `moral` domains — solved inquiries remain **provisional**; skeptical citizens observing metric regression or hidden shocks can publish **Refutations** that spawn Level-2 follow-up inquiries
+- **Epistemic Lab:** Bayesian anomaly detection (`simulationSuspicion`), false-positive splits (*Conspiracists* vs. *Bayesian Empiricists*), active reverse-Turing perturbation tests, non-violent cognitive boycotts, and **upward Parliament petitions** displayed in the HUD with **`ACCEPT` / `IGNORE`** controls
+
+### 8. Research Lab (`Research lab` / `/?lab=energy` / `/?lab=policy`)
+Open directly from the top bar (automatically pauses the 3D clock while open and resumes on close) or standalone without WebGL:
+- **Electricity Lab (`/?lab=energy`):** retrospective study on **1,096 consecutive daily observations of Germany (2015–2017)** from Open Power System Data (2/3 train, 1/3 chronological test), wind/solar/storage/demand-reduction balance checks, naive vs. 4-week demand forecast comparison, **safe client-side CSV import** (90–5,000 rows, max 1 MB, comma/semicolon, strict validation & pure-text error handling), and CSV/JSON export.
+- **Public Policy Lab (`/?lab=policy`):** isolated **paired Monte Carlo experiments** (up to **64 pairs × 1,920 ticks**) running inside a **Web Worker** with live progress and cancellation. Compare one policy lever at a time across 6 city profiles and 10 outcomes (`gdp`, `unemployment`, `inflation`, `gini`, `lowWealth`, `debt`, `unrest`, `grid`, `people`, `discoveries`).
+- **Exact Reproducibility:** export any study as a JSON protocol and recompute it deterministically via `npm run research:replay -- path/to/study.json`.
+
+See [docs/research.md](docs/research.md) for equations, worked examples, data provenance, and limitations.
+
+### 9. Themes, Saves & Optional LLM Layer
+- **Themes:** instant matte toggle between **`STUDIO DARK`** and **`ARCHIVAL PAPER`** (warm archival palettes with zero blue/cyan/violet/neon accents, zero CSS gradients, zero blur/backdrop-filter, zero box-shadows, `border-radius <= 2px`).
+- **Saves & Portability:** manual and automatic saves live in separate IndexedDB slots. Export/import JSON snapshots freely between deployments. Format **v5** saves the full 6-city planet while maintaining backward-compatible import for legacy **v1–v4** single-city saves.
+- **Optional LLM Reasoning Layer (`/api/think`):** runs **100% offline locally by default** with zero API keys or provider costs. External AI calls stay disabled even if gateway credentials are present unless an operator explicitly sets `VITE_ALLOW_EXTERNAL_AI=1` at both build and runtime along with `AI_GATEWAY_API_KEY` or `LLM_API_KEY` (optional `LLM_BASE_URL`, `LLM_MODEL`). When enabled, only inflection points invoke the LLM, with compressed generational `digest` Micro-RAG, client-side semantic caching, strict JSON schema validation, and silent local fallback.
+
+---
+
+## Systemic Model & Honest Cognitive Scope
+
+Citizens do **not** possess real consciousness or sentience. Everything is modeled explicitly as an inspectable, deterministic simulation:
+- **Headless simulation / Three.js separation:** `src/sim/` runs cleanly in Node.js (for tests, soak checks, counterfactuals, Web Worker, and self-hosted server) without WebGL or DOM dependencies.
+- **2026+ coupled feedback loops:**
+  - *Energy–Compute Rebound:* datacenter count, automation rate, and cognitive multiplier drive electrical load, pressuring grid stability and CO₂ unless offset by clean generation.
+  - *Fiscal Solvency & Debt Service:* negative treasury accumulates `publicDebt` with interest-scaled debt service tightening hospital and university budgets.
+  - *Demographics & Intergenerational Wealth:* longevity drives `dependencyRatio`, and partial inheritance shapes Gini inequality over generations.
+  - *Law Opportunity Costs:* statutory laws and solutions carry explicit trade-offs and adoption scaling.
+  - *Open-Economy Interface:* `externalDemand`, `importCostIndex`, and `geopoliticalPressure` respond gently to inflation, taxation, and alignment policy.
+- **Evolution & IQ calibration:** super-linear XP curve (`[0, 50, 180, 520, 1400]`) with mild decay and logistic IQ saturation so multi-cycle infrastructure and archives are required for elite tiers.
+- **Strict security & accessibility:** pure DOM helper `el()` with `textContent` only (zero `innerHTML`/`eval`), strict Content Security Policy headers, no external CDNs, no emojis in UI, and 100% verified FR/EN key parity.
+
+---
+
+## Development, Testing & Verification
+
+Requirements: **Node.js 22+** (Node 24 recommended for built-in `node:sqlite` without experimental warning), Python 3 + Playwright + Chromium (optional, for browser E2E scripts).
+
 ```bash
-npm install
+# Install dependencies
+npm ci
+
+# Local development server (Vite)
 npm run dev
+
+# Production build & preview
 npm run build
-npm run audit
-npm run test:api
-npm run test:research
-npm run research:example
-node scripts/test-sim-soak.mjs
-node scripts/test-planet.mjs
-node scripts/test-district.mjs
-npm run test:counterfactuals
+npm run preview
+
+# Self-hosted 24/7 server (after npm run build)
+npm start
 ```
 
-`npm run test:counterfactuals` runs 5 reproducible counterfactual experiments (1,800 ticks, fixed seed `20261228`) across the 6 world presets and writes CSV/JSON summaries to `tmp-counterfactuals/` (gitignored).
+### Verification Suite
 
-## Optional Real LLM Layer (`/api/think`)
-By default, **Mode A (Local Cognitive Engine)** runs offline with zero API keys.
+```bash
+npm run audit                  # Static security, palette, CSS, CDN, emoji & FR/EN parity audit
+npm run test:api               # /api/think validation, external AI opt-in & silent fallback tests
+npm run test:live              # Autonomous goals, isolation, spectator lock, catch-up & SQLite server tests
+npm run test:research          # Energy balance, forecast, paired policy stats & repeatability
+npm run research:example       # Reproducible worked example (Germany 2015-2017 + Agora automation)
+npm run test:counterfactuals   # 13 counterfactual scenarios x 1,800 ticks (exports to tmp-counterfactuals/)
+node scripts/test-district.mjs # 3D district geometry, transit, power & disposal
+node scripts/test-planet.mjs   # 6-city planet, v1-v4 legacy import, trade, EN/FR voice filtering
+node scripts/test-sim-soak.mjs # 1,312-tick soak test, save round-trip, feedback loops & epistemic agency
+```
 
-External AI is disabled by default even if the host injects credentials. To deliberately enable **Mode B (LLM)** on Vercel, an operator must set `VITE_ALLOW_EXTERNAL_AI=1` for both build and runtime. This can incur provider charges. Leave this flag unset for the free configuration.
+Browser end-to-end checks (after `npm run build`):
 
-1. Add one of the following environment variables in your Vercel Project Settings (never committed to Git):
-   - `AI_GATEWAY_API_KEY` (optional: `LLM_MODEL`, `LLM_BASE_URL` — defaults to `https://ai-gateway.vercel.sh/v1` and `openai/gpt-4o-mini`)
-   - or `LLM_API_KEY` (optional: `LLM_BASE_URL`, `LLM_MODEL` — defaults to `https://api.openai.com/v1` and `gpt-4o-mini`)
-2. Redeploy, then click **LOCAL** in the top rail and switch to **LLM** (Vercel Env or client-local BYOK stored only in browser `localStorage`).
+```bash
+python3 scripts/verify-playwright.py # Desktop 1366x768, Shared World, mobile 390x844, EN default & switcher, XSS, Labs
+python3 scripts/verify-research.py   # Standalone lab, CSV import/error handling, cancellation & replay
+python3 scripts/verify-live.py       # Personal reload/catch-up, Shared World replica & Node server isolation
+```

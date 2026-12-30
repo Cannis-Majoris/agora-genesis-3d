@@ -95,6 +95,7 @@ export function translateRichEntry(entry) {
   if (entry.rawText) return String(entry.rawText);
   if (!entry.key) return '';
   const params = { ...(entry.params || {}) };
+  if (params.observerKey) params.name = t(`common.${params.observerKey}`);
   if (params.techKey) params.tech = t(`tech.${params.techKey}.name`);
   if (params.buildingKey) params.building = t(`buildings.${params.buildingKey}`);
   if (params.resKey) params.res = t(`resources.${params.resKey}`);
