@@ -510,6 +510,16 @@ function derivePromptTitle(prompt, explicitTitle) {
   return clean.slice(0, 78);
 }
 
+function trimInquiries(list, max = 28) {
+  while (list.length > max) {
+    let idx = list.length - 1;
+    while (idx >= 0 && list[idx].isCustom) idx -= 1;
+    if (idx < 0) break;
+    list.splice(idx, 1);
+  }
+  if (list.length > 36) list.length = 36;
+}
+
 export function injectCustomPrompt(sim, { prompt, title = '', domain = 'auto', channel = 'press_headline' } = {}) {
   const cleanPrompt = String(prompt || '').trim().replace(/\s+/g, ' ').slice(0, 360);
   if (!cleanPrompt) return null;
@@ -570,7 +580,7 @@ export function injectCustomPrompt(sim, { prompt, title = '', domain = 'auto', c
   };
 
   sim.inquiries.unshift(inquiry);
-  if (sim.inquiries.length > 28) sim.inquiries.length = 28;
+  trimInquiries(sim.inquiries, 28);
 
   // Naturalized in-world broadcast: ZERO anomalies, ZERO suspicion
   const speech = {
@@ -697,12 +707,13 @@ export function proposeInquiry(sim, citizen, preferredDomain = null) {
     if (isInquiryResolved(q)) solvedCounts[q.catalogId] = (solvedCounts[q.catalogId] || 0) + 1;
   }
 
-  candidates.sort((a, b) => {
-    const scoreA = a.urgency(sim) - (solvedCounts[a.id] || 0) * 18 + (sim.rng?.range(0, 14) || 0);
-    const scoreB = b.urgency(sim) - (solvedCounts[b.id] || 0) * 18 + (sim.rng?.range(0, 14) || 0);
-    return scoreB - scoreA;
-  });
-  const chosen = candidates[0];
+  // Draw exactly once per candidate. Randomness inside a sort comparator
+  // changes both the ordering and the RNG state across JavaScript engines.
+  const ranked = candidates.map(item => ({
+    item,
+    score: item.urgency(sim) - (solvedCounts[item.id] || 0) * 18 + (sim.rng?.range(0, 14) || 0),
+  }));
+  const chosen = ranked.reduce((best, entry) => entry.score > best.score ? entry : best).item;
 
   const inquiry = {
     id: `inq_${sim.nextInquiryId++}`,
@@ -732,7 +743,7 @@ export function proposeInquiry(sim, citizen, preferredDomain = null) {
   };
 
   sim.inquiries.unshift(inquiry);
-  if (sim.inquiries.length > 28) sim.inquiries.length = 28;
+  if (sim.inquiries.length > 28) trimInquiries(sim.inquiries, 28);
 
   citizen.inquiriesRaised = (citizen.inquiriesRaised || 0) + 1;
   citizen.activeQuestionId = inquiry.id;
@@ -834,7 +845,7 @@ export function maybeRefuteInquiry(sim, citizen, forceTargetId = null) {
       creationId: null,
     };
     sim.inquiries.unshift(level2);
-    if (sim.inquiries.length > 28) sim.inquiries.length = 28;
+    if (sim.inquiries.length > 28) trimInquiries(sim.inquiries, 28);
 
     const speech = {
       key: 'sim.inquiryRefuted',

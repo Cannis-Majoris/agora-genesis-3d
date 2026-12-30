@@ -1,0 +1,32 @@
+Open Power System Data. 2018. Data Package Time series. Version 2018-06-30.
+https://doi.org/10.25832/time_series/2018-06-30
+Sources include ENTSO-E Power Statistics for load and German transmission system operators for generation.
+https://data.open-power-system-data.org/time_series/2018-06-30/
+Daily UTC aggregation in GWh by Jennifer Walker (jenfly/opsd)
+https://github.com/jenfly/opsd/tree/e62374961f90a1accced6d2bbca5afe7f9e05045
+CSV blob 312bc7984e453559155b2df404c5f991148c3e08. Selected 2015–2017, renamed
+the first four columns, omitted the redundant sum and rounded to 5 decimals.
+No missing days were filled by Agora. Upstream series may include estimates.
+Repository license follows.
+
+MIT License
+
+Copyright (c) 2018 Jennifer Walker
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

@@ -107,7 +107,9 @@ function run() {
   sim.setWorldParam('carbonSensitivity', 2.8);
   sim.setWorldParam('automationRate', 90);
   sim.setWorldParam('cognitiveMultiplier', 2.2);
-  for (let i = 0; i < 60; i += 1) sim.step();
+  // Seven scheduled macro updates. Editing four sliders used to incorrectly add
+  // four extra updates at tick 1200 before the next three scheduled ones.
+  for (let i = 0; i < 7 * 16; i += 1) sim.step();
 
   assert.ok(sim.hiddenShocks.length >= shocksBefore + 4, 'Large hidden parameter changes should record hiddenShocks');
   assert.ok(sim.society.polarization > basePol + 15, `Polarization should jump sharply (${basePol} -> ${sim.society.polarization})`);
@@ -144,8 +146,8 @@ function run() {
   assert.ok(sim.culture.memes.length >= 1, 'Expected at least 1 cultural meme');
   const inquiriesSolved = (sim.inquiries || []).filter((q) => isInquiryResolved(q)).length;
   assert.ok(sim.inquiries.length >= 2, `Expected >=2 inquiries, got ${sim.inquiries.length}`);
-  assert.ok(inquiriesSolved >= 1, `Expected >=1 provisional/solved inquiry after 1260 ticks, got ${inquiriesSolved}`);
-  assert.ok(sim.creations.length >= 1, `Expected >=1 autonomous creation after 1260 ticks, got ${sim.creations.length}`);
+  assert.ok(inquiriesSolved >= 1, `Expected >=1 provisional/solved inquiry after 1312 ticks, got ${inquiriesSolved}`);
+  assert.ok(sim.creations.length >= 1, `Expected >=1 autonomous creation after 1312 ticks, got ${sim.creations.length}`);
   assert.ok(sim.telemetry.history.length >= 30, `Expected >=30 telemetry samples, got ${sim.telemetry.history.length}`);
   assert.ok((sim.liveSpeechLog || []).length >= 1, 'Expected live speech entries recorded');
 
@@ -315,7 +317,7 @@ function run() {
     assert.ok(Number.isFinite(c.x) && Number.isFinite(c.z) && Number.isFinite(c.epistemic.simulationSuspicion), 'NaN in veilSim citizen');
   }
 
-  console.log('Simulation soak test PASSED (1260 ticks, v4 save + v1/v2/v3 compat, feedback loops, epistemic agency, real-life veil & custom prompt).');
+  console.log('Simulation soak test PASSED (1312 ticks, v4 save + v1/v2/v3 compat, feedback loops, epistemic agency, real-life veil & custom prompt).');
   console.log(JSON.stringify({
     year: sim.world.year,
     living: sim.getLivingCount(),
