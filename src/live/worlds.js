@@ -1,0 +1,189 @@
+import { createPlanet, storePlanet } from '../sim/planet.js';
+import { localClock } from './local.js';
+import { AWAY_MS, MAX_REPLICA_CATCHUP } from './clock.js';
+import { t } from '../i18n/index.js';
+import { el } from '../ui/dom.js';
+
+const mutations = new Set(['setSpeed','setPaused','setPopCap','spawnResource','triggerWeather',
+  'triggerEcologicalPulse','dropMonolith','respondToPetition','setWorldParam','applyPreset',
+  'triggerMacroShock','directTalk','whisperToCitizen','injectCustomPrompt']);
+
+function mirror(sim, shared, send) {
+  return new Proxy(sim,{
+    get(target,key) {
+      if (['deserialize','reset','loadFromLocalStorage'].includes(key)) return () => false;
+      if (!mutations.has(key)) return target[key];
+      if (shared) return () => null;
+      return (...args) => {
+        if (!send({city:target.index, name:key,args})) return null;
+        return target[key](...args);
+      };
+    },
+  });
+}
+
+// Read-only fallback for static hosts. Use the same epoch and seed on every
+// browser. A private game must never become the public world's checkpoint.
+const epoch = Date.UTC(2026,11,30,6);
+const publicSeed = 738394821;
+const cacheKey = 'observatory-v1';
+async function observatory() {
+  const sim = createPlanet(publicSeed);
+  sim.clock = {mode:'replica',shared:true};
+  // Estimate UTC from the static host without sharing any local state.
+  let offset=0;
+  try {
+    const response=await fetch('./',{method:'HEAD',cache:'no-store',signal:AbortSignal.timeout(3000)});
+    const date=Date.parse(response.headers.get('Date'));
+    if (response.ok && Number.isFinite(date)) offset=date-Date.now();
+  } catch { /* Offline replicas use the device clock. */ }
+  const rawLimit = () => 96 + Math.max(0,Date.now()+offset-epoch)/AWAY_MS;
+  try {
+    const raw = await storePlanet(cacheKey);
+    if (raw) {
+      sim.deserialize(raw);
+      if (sim.cities[0].seed!==publicSeed || sim.tick>Math.floor(rawLimit()) || sim.paused) sim.reset();
+    }
+  } catch { sim.reset(); }
+  const behind = Math.max(0, Math.floor(rawLimit()) - sim.tick);
+  const lag = behind > MAX_REPLICA_CATCHUP ? behind - MAX_REPLICA_CATCHUP : 0;
+  sim.limitTick = () => rawLimit() - lag;
+  const target=()=>Math.floor(sim.limitTick());
+  let last=sim.tick;
+  const cache=()=>{
+    if (last!==sim.tick) {
+      last=sim.tick;
+      storePlanet(cacheKey,sim.serialize()).catch(()=>{});
+    }
+  };
+  window.addEventListener('pagehide',cache);
+  const initialTarget = target();
+  if (sim.tick < initialTarget) {
+    const startTick = sim.tick;
+    const total = Math.max(1, initialTarget - startTick);
+    const label = el('p',{text:t('life.progress')});
+    const progress = el('progress',{max:total,value:0});
+    const backLink = el('a',{className:'btn btn-sm',href:'./',text:t('life.personal')});
+    const dialog = el('dialog',{className:'life-replay'},[label,progress,backLink]);
+    dialog.oncancel=e=>e.preventDefault();
+    document.body.append(dialog);
+    dialog.showModal();
+    sim.replaying=true;
+    try {
+      while (sim.tick<target()) {
+        const until=performance.now()+24;
+        do { sim.step(); } while (sim.tick<target() && performance.now()<until);
+        const curTarget = target();
+        progress.max = Math.max(1, curTarget - startTick);
+        progress.value = Math.min(progress.max, sim.tick - startTick);
+        label.textContent=t('life.progress')+' · '+sim.tick+' / '+curTarget;
+        if (sim.tick-last>2000) cache();
+        await new Promise(resolve=>setTimeout(resolve,0));
+      }
+    } finally {
+      dialog.remove();
+      sim.replaying=false;
+    }
+  }
+  setInterval(cache,60000);
+  return mirror(sim,true);
+}
+
+// The server owns time, the history and each private world's command order.
+// Fetch compressed checkpoints on join/change, only clock headers otherwise.
+async function connected(shared,toast) {
+  const sim=createPlanet(1);
+  const state=sim.clock={mode:'online',shared,server:true};
+  let version, target=0, busy=false, retry=false, started=false;
+  const queue=[];
+  let anchor=0, received=0;
+  // Interpolate between confirmed ticks. Never predict past the server.
+  sim.limitTick=()=>Math.min(target, anchor+(performance.now()-received)*sim.speed/250);
+  async function poll() {
+    if (busy || (started && document.hidden && !queue.length)) return;
+    busy=true;
+    const commands=queue.splice(0,32);
+    try {
+      if (target-sim.tick>Math.max(64,12*sim.speed) || sim.tick>target) version=undefined;
+      const res = await fetch('/api/world',{
+        method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({shared,version,commands,join:!started}),
+        signal:AbortSignal.timeout(20000),keepalive:commands.length>0,
+      });
+      if (!res.ok) throw Error(String(res.status));
+      target=Number(res.headers.get('X-World-Tick'));
+      received=performance.now();
+      anchor=Math.max(sim.tick,target-6*sim.speed);
+      if (res.status===200) {
+        sim.deserialize(await res.text(),'sync');
+        anchor=target;
+        for (const command of queue) applyPreview(command);
+      }
+      version=res.headers.get('X-World-Version');
+      started=true;
+      state.mode=res.headers.get('X-World-Behind')==='1'?'behind':'online';
+      retry=false;
+      sim.refresh();
+    } catch (error) {
+      if (!started) throw error;
+      // A lost response could already have committed. Never replay a command
+      // blindly. Refresh the authoritative state, including on a tab conflict.
+      if (commands.length || queue.length) toast('life.unconfirmed');
+      queue.length=0;
+      version=undefined;
+      target=sim.tick;
+      retry=true;
+      state.mode='disconnected';
+      sim.refresh();
+    } finally {
+      busy=false;
+      if (queue.length) schedule();
+    }
+  }
+  function applyPreview({name,city,args}) {
+    if (name==='setPaused' || name==='setSpeed') sim[name](...args);
+    else sim.cities[city][name](...args);
+  }
+  let pending;
+  function schedule() {
+    clearTimeout(pending);
+    pending=setTimeout(poll,150);
+  }
+  await poll();
+  setInterval(poll,1500);
+  document.addEventListener('visibilitychange',poll);
+  window.addEventListener('pagehide',()=>{ if (queue.length) poll(); });
+  return mirror(sim,shared,command=>{
+    if (retry || state.mode!=='online' || queue.length>=32) {
+      toast('life.unconfirmed');
+      return false;
+    }
+    queue.push(command);
+    schedule();
+    return true;
+  });
+}
+
+export async function startWorld(toast) {
+  const view=new URLSearchParams(location.search).get('world');
+  const shared=view==='shared';
+  document.body.classList.toggle('observing',shared);
+  if (document.documentElement.dataset.live && view!=='local') {
+    try { return await connected(shared,toast); }
+    catch {
+      const dialog=el('dialog',{className:'life-replay'},[
+        el('p',{text:t('life.failed')}),
+        el('button',{className:'btn',text:t('life.retry'),onClick:()=>location.reload()}),
+        el('a',{className:'btn',href:'?world=local',text:t('life.local')}),
+      ]);
+      dialog.oncancel=e=>e.preventDefault();
+      document.body.append(dialog);
+      dialog.showModal();
+      return new Promise(()=>{});
+    }
+  }
+  if (shared) return observatory();
+  const sim=createPlanet(crypto.getRandomValues(new Uint32Array(1))[0] || 1);
+  await localClock(sim,toast);
+  return sim;
+}

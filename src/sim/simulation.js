@@ -72,7 +72,8 @@ import { createLlmBridge } from './llmBridge.js';
 const SAVE_STORAGE_KEY = 'agora_genesis_save_v1';
 
 export class Simulation {
-  constructor(seed = 20261228, founders = 32) {
+  constructor(seed = 20261228, founders = 32, autonomous = false) {
+    this.autonomous = autonomous;
     this.founders = founders;
     this.listeners = new Set();
     this.llm = createLlmBridge(() => this.emitChange('llm'));
@@ -176,13 +177,17 @@ export class Simulation {
       updateRelationship(b, a, 12, 22);
     }
 
-    if (this.citizens[0]) {
+    if (!this.autonomous && this.citizens[0]) {
       coinMeme(this, this.citizens[0], 'social');
     }
     electSpeaker(this);
     holdDemocraticElection(this);
-    if (this.citizens[0]) proposeInquiry(this, this.citizens[0], 'scientific');
-    if (this.citizens[1]) proposeInquiry(this, this.citizens[1], 'philosophical');
+    // Keep historical study setup. In live cities the first questions arise
+    // from residents choosing to investigate, like all subsequent ones.
+    if (!this.autonomous) {
+      if (this.citizens[0]) proposeInquiry(this, this.citizens[0], 'scientific');
+      if (this.citizens[1]) proposeInquiry(this, this.citizens[1], 'philosophical');
+    }
     stepSociety(this, 0);
     recordTelemetrySample(this);
 
@@ -442,7 +447,7 @@ export class Simulation {
       name: 'Observateur',
       pct: '—',
     });
-    for (const c of this.citizens) {
+    if (!this.autonomous) for (const c of this.citizens) {
       if (!c.alive) continue;
       if (Math.hypot(c.x - monolith.x, c.z - monolith.z) < 22 && c.traits.curiosity > 0.35) {
         c.currentAction = 'inspect_monolith';
@@ -707,7 +712,7 @@ export class Simulation {
       if (d > 1.35 && this.tick - (c.baseline?.tick ?? (c.departureTick ??= this.tick)) > 160) {
         c.blockedUntil = this.tick + 64;
         c.blockedRef = c.targetRef;
-        learnOutcome(this,c);
+        learnOutcome(this,c,true);
         c.currentAction = 'idle';
         c.targetX = c.x;
         c.targetZ = c.z;

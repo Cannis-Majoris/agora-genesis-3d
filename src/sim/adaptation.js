@@ -1,3 +1,4 @@
+import { trackIntent, learnStrategy } from './intentions.js';
 // Online learning uses outcomes from the agent's own completed tasks.
 // Store a moving estimate per action and context, bounded independently of age.
 function wellbeing(c) {
@@ -12,11 +13,13 @@ export function beginAction(sim, c) {
     context: context(sim), wellbeing: wellbeing(c), tick: sim.tick,
     xp: c.learningXp, wealth: c.wealth, solved: c.problemsSolved,
   };
+  if (sim.autonomous) trackIntent(c);
 }
 
-export function learnOutcome(sim, c) {
+export function learnOutcome(sim, c, blocked = false) {
   const b = c.baseline;
   if (!b) return;
+  if (sim.autonomous) learnStrategy(c,blocked);
   const key = b.context + '/' + c.currentAction;
   const memory = c.outcomes ??= {};
   const old = memory[key] || { mean: 0, visits: 0 };

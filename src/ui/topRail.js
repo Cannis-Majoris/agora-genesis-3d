@@ -19,7 +19,7 @@ export function createTopRail({
   onOpenSave,
 }) {
   const eraVal = el('span', { className: 'metric-value', text: 'I' });
-  const clockVal = el('span', { className: 'metric-value', text: '2026 J1' });
+  const clockVal = el('span', { className: 'metric-value', text: '2026 D1' });
   const popVal = el('span', { className: 'metric-value', text: '0' });
   const techVal = el('span', { className: 'metric-value', text: `0/${TECH_TREE.length}` });
   const weatherVal = el('span', { className: 'metric-value', text: '' });
@@ -86,7 +86,7 @@ export function createTopRail({
   const langBtn = el('button', {
     id: 'btn-lang-toggle',
     type: 'button',
-    className: 'btn btn-sm',
+    className: 'btn btn-sm lang-toggle',
     onClick: () => setLang(getLang() === 'fr' ? 'en' : 'fr'),
   });
 
@@ -123,6 +123,10 @@ export function createTopRail({
     onClick: onOpenSave,
   }, [svgIcon('save'), saveText]);
 
+  const view = el('a',{id:'world-window',className:'btn btn-sm life-link',
+    href:sim.clock.shared ? './' : '?world=shared',
+    target:sim.clock.shared ? '_self' : '_blank',rel:'noopener noreferrer'});
+  const life = el('span',{id:'world-status',className:'life-clock'});
   const location = el('span',{ className:'city-name' });
   const root = el('header', { className: 'top-rail', role: 'banner' }, [
     el('div', { className: 'rail-section' }, [
@@ -130,7 +134,8 @@ export function createTopRail({
         svgMark(),
         el('h1', { className: 'brand-title', text: 'AGORA GENESIS' }),
       ]),
-      atlasTab, location,
+      langBtn,
+      atlasTab, location, view,
       el('div', { className: 'seg-group', role: 'group' }, [pauseBtn, ...speedBtns]),
       el('div', { className: 'metric-chip' }, [eraLabel, eraVal]),
       el('div', { className: 'metric-chip' }, [clockVal]),
@@ -139,14 +144,13 @@ export function createTopRail({
       el('div', { className: 'metric-chip' }, [weatherVal]),
     ]),
     el('div', { className: 'rail-section' }, [
-      researchBtn,
+      life, researchBtn,
       chronicleBtn,
       promptBtn,
       paramsBtn,
       audioBtn,
-      langBtn,
       themeBtn,
-      llmBtn,
+      sim.limitTick || import.meta.env.VITE_ALLOW_EXTERNAL_AI !== '1' ? null : llmBtn,
       saveBtn,
       inspectorBtn,
     ]),
@@ -155,6 +159,12 @@ export function createTopRail({
   let lastAudioState = false;
 
   function update(uiState = {}) {
+    view.textContent=t(sim.clock.shared?'life.personal':'life.shared');
+    life.textContent=t(sim.clock.shared?'life.watch':'life.state',{mode:t('life.'+sim.clock.mode)});
+    if (sim.clock.shared) life.textContent+=' · '+sim.tick;
+    if (sim.clock.mode==='replica') {
+      life.textContent+='  /  '+Math.ceil((1-(sim.limitTick()%1))*30)+' s';
+    }
     location.textContent = SITES[sim.index].name;
     eraLabel.textContent = t('rail.era');
     eraVal.textContent = t(`eras.${sim.era}.short`);

@@ -6,7 +6,7 @@ import { coinMeme } from './culture.js';
 const STORAGE_KEY = 'agora_llm_config';
 
 const DEFAULT_CONFIG = {
-  mode: 'llm', // 'local' | 'llm' (automatic Vercel AI Gateway OIDC with silent local fallback)
+  mode: 'local', // No paid provider on startup, even with a legacy config.
   provider: 'server', // 'server' | 'byok'
   baseUrl: 'https://api.openai.com/v1',
   model: 'openai/gpt-4o-mini',
@@ -62,7 +62,7 @@ export function saveLlmConfig(cfg) {
 }
 
 export function createLlmBridge(onUpdate) {
-  let config = loadLlmConfig();
+  let config = { ...loadLlmConfig(), mode:'local' };
   const queue = [];
   const callTimestamps = [];
   let inFlight = false;

@@ -1,6 +1,10 @@
 # Agora Genesis
 
-Interactive 3D real-time emergent AI civilization simulator built with **Vite + Three.js** and a Vercel Node.js serverless endpoint (`/api/think`).
+**[Monde personnel, fenêtre commune et serveur autonome](docs/mondes.md)**
+
+The main view restores a private world for this browser. **Shared world ↗** opens a separate read-only view. Static deployments replay elapsed time when opened. For continuous computation without visitors, run the included Node 24 server with persistent storage after building the project. See the [mode comparison, limits and setup](docs/mondes.md).
+
+Interactive 3D real-time emergent AI civilization simulator built with **Vite + Three.js** and a Vercel Node.js serverless endpoint (`/api/think`). Defaults to **English (`EN`)** with an always-visible instant **`EN | FR`** switcher in the top bar.
 
 - **Live Public App:** https://agora-genesis.vercel.app
 - **Source Repository:** https://github.com/Cannis-Majoris/agora-genesis-3d
@@ -54,7 +58,8 @@ npm run test:counterfactuals
 ## Optional Real LLM Layer (`/api/think`)
 By default, **Mode A (Local Cognitive Engine)** runs offline with zero API keys.
 
-To enable **Mode B (LLM)** on Vercel:
+External AI is disabled by default even if the host injects credentials. To deliberately enable **Mode B (LLM)** on Vercel, an operator must set `VITE_ALLOW_EXTERNAL_AI=1` for both build and runtime. This can incur provider charges. Leave this flag unset for the free configuration.
+
 1. Add one of the following environment variables in your Vercel Project Settings (never committed to Git):
    - `AI_GATEWAY_API_KEY` (optional: `LLM_MODEL`, `LLM_BASE_URL` — defaults to `https://ai-gateway.vercel.sh/v1` and `openai/gpt-4o-mini`)
    - or `LLM_API_KEY` (optional: `LLM_BASE_URL`, `LLM_MODEL` — defaults to `https://api.openai.com/v1` and `gpt-4o-mini`)

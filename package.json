@@ -5,6 +5,8 @@
   "type": "module",
   "description": "Interactive 3D real-time emergent AI civilization simulator with bilingual FR/EN interface and hybrid cognitive engine.",
   "scripts": {
+    "start": "node server/start.mjs",
+    "test:live": "node scripts/test-live.mjs",
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview --port 4173 --strictPort",

@@ -2,7 +2,7 @@ import { fr } from './fr.js';
 import { en } from './en.js';
 
 const DICTS = { fr, en };
-let currentLang = 'fr';
+let currentLang = 'en';
 const listeners = new Set();
 
 function resolvePath(obj, key) {
@@ -21,7 +21,7 @@ export function getLang() {
 }
 
 export function setLang(lang) {
-  const next = lang === 'en' ? 'en' : 'fr';
+  const next = lang === 'fr' ? 'fr' : 'en';
   if (next === currentLang) return;
   currentLang = next;
   if (typeof document !== 'undefined') {
@@ -49,7 +49,7 @@ export function initLang() {
       }
     }
   } catch {
-    currentLang = 'fr';
+    currentLang = 'en';
   }
   if (typeof document !== 'undefined') {
     document.documentElement.lang = currentLang;
@@ -72,10 +72,10 @@ export function formatTemplate(str, params) {
 }
 
 export function t(key, params) {
-  const dict = DICTS[currentLang] || fr;
+  const dict = DICTS[currentLang] || en;
   let val = resolvePath(dict, key);
   if (val === undefined) {
-    val = resolvePath(fr, key);
+    val = resolvePath(en, key);
   }
   if (typeof val !== 'string') {
     return key;
@@ -84,10 +84,10 @@ export function t(key, params) {
 }
 
 export function tRaw(key) {
-  const dict = DICTS[currentLang] || fr;
+  const dict = DICTS[currentLang] || en;
   const val = resolvePath(dict, key);
   if (val !== undefined) return val;
-  return resolvePath(fr, key);
+  return resolvePath(en, key);
 }
 
 export function translateRichEntry(entry) {
