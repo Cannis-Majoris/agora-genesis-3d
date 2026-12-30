@@ -265,6 +265,44 @@ def main():
             page.wait_for_timeout(180)
             assert not page.is_visible("#petition-banner"), "Petition banner did not dismiss after ACCEPT"
 
+            # Verify Research Lab (Energy Lab + CSV XSS/error hardening + Policy Lab worker run + sim pause/resume)
+            page.click("#btn-research")
+            page.wait_for_selector("#research-lab[open]", timeout=8000)
+            page.wait_for_selector("#rl-energy-json", timeout=8000)
+            lab_tick_open = page.evaluate("() => window.__AGORA_DEBUG__.getSnapshot().tick")
+            page.wait_for_timeout(450)
+            assert page.evaluate("() => window.__AGORA_DEBUG__.getSnapshot().tick") == lab_tick_open, "Simulation did not pause while Research Lab is open"
+            energy_text = page.locator("#rl-panel-energy").inner_text()
+            assert "research." not in energy_text, f"Raw i18n key leaked in Energy Lab: {energy_text[:200]}"
+            assert not page.evaluate("() => { const p = document.getElementById('rl-panel-energy'); return p ? p.scrollWidth > p.clientWidth + 2 : false; }"), "Energy Lab overflows horizontally"
+
+            # CSV import XSS & malformed payload probe (valid dataset must remain intact)
+            page.set_input_files("#rl-upload", {
+                "name": "<img src=x onerror='window.__xss=1'>.csv",
+                "mimeType": "text/csv",
+                "buffer": b"date,demand_gwh,wind_gwh,solar_gwh\n<script>window.__xss=1</script>,1,2,3\n",
+            })
+            page.wait_for_selector(".rl-error:not(:empty)", timeout=4000)
+            assert not page.evaluate("() => Boolean(window.__xss)"), "XSS payload executed via CSV import!"
+            assert page.is_visible("#rl-energy-json"), "Valid Germany dataset lost after malformed CSV import"
+            page.screenshot(path="/tmp/agora-lab-energy.png")
+
+            # Policy Lab paired worker run (4 pairs x 160 ticks)
+            page.click("#rl-tab-city")
+            page.select_option("#rl-pairs", "4")
+            page.select_option("#rl-ticks", "160")
+            page.click("#rl-run")
+            page.wait_for_selector("#rl-policy-json", timeout=30000)
+            policy_text = page.locator("#rl-panel-city").inner_text()
+            assert "research." not in policy_text, f"Raw i18n key leaked in Policy Lab: {policy_text[:200]}"
+            page.screenshot(path="/tmp/agora-lab-policy.png")
+
+            # Close Research Lab and verify simulation resumes advancing ticks
+            page.click("#rl-close")
+            page.wait_for_timeout(150)
+            assert not page.is_visible("#research-lab"), "Research Lab did not close cleanly"
+            page.wait_for_function("t => window.__AGORA_DEBUG__.getSnapshot().tick > t", arg=lab_tick_open, timeout=10000)
+
             snap_final = page.evaluate("() => window.__AGORA_DEBUG__.getSnapshot()")
             ctx.close()
 

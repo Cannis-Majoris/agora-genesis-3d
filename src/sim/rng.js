@@ -5,7 +5,7 @@ export function createRng(seed = 20261228) {
       return state >>> 0;
     },
     setState(s) {
-      state = (s >>> 0) || 1;
+      state = s >>> 0;
     },
     next() {
       state = (state + 0x6d2b79f5) >>> 0;

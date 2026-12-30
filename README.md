@@ -5,6 +5,16 @@ Interactive 3D real-time emergent AI civilization simulator built with **Vite + 
 - **Live Public App:** https://agora-genesis.vercel.app
 - **Source Repository:** https://github.com/Cannis-Majoris/agora-genesis-3d
 
+## Research lab
+
+Select **Research lab** (**Laboratoire**) in the top rail. For a lightweight view without WebGL, use `/?lab=energy` or `/?lab=policy` on this deployment. The standalone lab uses initial city settings. Opening from a running game copies its current controls and suspends the 3D clock during the experiment.
+
+- **Electricity** compares wind, solar, demand reduction and storage on historical daily totals. Import a local CSV or use the included 2015–2017 German data. Compare held-out residual demand and two forecasting rules.
+- **Public policy** compares isolated copies of six fictional city profiles. Change a single parameter across matched runs and examine the variation in ten outcomes. The model's social rules are hypothetical.
+- **Reproduction** exports daily data or paired trajectories to CSV and a self-contained experiment to JSON. Run `npm run research:replay -- path/to/agora-policy.json` in the same revision to recompute the full result.
+
+Read the [methods, assumptions and worked example](docs/research.md) and [data attribution](public/research/NOTICE.txt) before interpreting results. Repeated observation of a test period can bias subsequent choices.
+
 ## Planetary lab
 
 - Select **Planet** (**Planète**, shortcut **G**) and pick a city to inspect or enter it. All six cities continue to evolve while you explore. The initial population is 288, with 48 residents per city. The default local birth cap is 96, adjustable up to 128. Speed controls and pause apply to the entire planet. The 25× setting is a target that depends on the device.
@@ -31,6 +41,8 @@ npm run dev
 npm run build
 npm run audit
 npm run test:api
+npm run test:research
+npm run research:example
 node scripts/test-sim-soak.mjs
 node scripts/test-planet.mjs
 node scripts/test-district.mjs

@@ -77,7 +77,7 @@ export function createSpeechFeed({ sim, onSelectCitizen }) {
   window.speechSynthesis?.addEventListener?.('voiceschanged', refreshVoices);
   document.addEventListener('visibilitychange', () => { if (document.hidden) radio.stop(); });
   sim.onSpeech = item => {
-    if (!document.body.classList.contains('in-orbit') && (!sim.paused || item.direct)) radio.enqueue(item);
+    if (!document.getElementById('research-lab') && !document.body.classList.contains('in-orbit') && (!sim.paused || item.direct)) radio.enqueue(item);
   };
   function render() {
     const lang = getLang();

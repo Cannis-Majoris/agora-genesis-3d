@@ -9,6 +9,9 @@
     "build": "vite build",
     "preview": "vite preview --port 4173 --strictPort",
     "audit": "node scripts/static-audit.mjs",
+    "test:research": "node scripts/test-research.mjs",
+    "research:example": "node scripts/example-study.mjs",
+    "research:replay": "node scripts/replay-study.mjs",
     "test:api": "node scripts/test-api-think.mjs",
     "test:counterfactuals": "node scripts/run-counterfactuals.mjs"
   },

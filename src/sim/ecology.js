@@ -357,25 +357,25 @@ export function stepWildlife(sim, dt) {
       d.targetX = tPos.x;
       d.targetZ = tPos.z;
     } else if (d.timer <= 0) {
-      const roll = sim.rng.next();
+      const roll = sim.wildlifeRng.next();
       if (roll < 0.42) {
         d.state = 'graze';
-        d.timer = sim.rng.range(4, 9);
+        d.timer = sim.wildlifeRng.range(4, 9);
         d.targetX = d.x;
         d.targetZ = d.z;
       } else if (roll < 0.65) {
         d.state = 'drink';
-        d.timer = sim.rng.range(5, 8);
+        d.timer = sim.wildlifeRng.range(5, 8);
         const side = d.x >= getRiverCenterX(d.z) ? 1 : -1;
-        const tz = Math.max(-WORLD_HALF + 6, Math.min(WORLD_HALF - 6, d.z + sim.rng.range(-8, 8)));
+        const tz = Math.max(-WORLD_HALF + 6, Math.min(WORLD_HALF - 6, d.z + sim.wildlifeRng.range(-8, 8)));
         const bankX = getRiverCenterX(tz) + side * (getRiverHalfWidth(tz) + 1.4);
         d.targetX = bankX;
         d.targetZ = tz;
       } else {
         d.state = 'wander';
-        d.timer = sim.rng.range(4, 8);
+        d.timer = sim.wildlifeRng.range(4, 8);
         const peer = deer.find((o) => o.herdId === d.herdId && o.id !== d.id) || d;
-        const tPos = clampToWorld(peer.x + sim.rng.range(-7, 7), peer.z + sim.rng.range(-7, 7), 3.5);
+        const tPos = clampToWorld(peer.x + sim.wildlifeRng.range(-7, 7), peer.z + sim.wildlifeRng.range(-7, 7), 3.5);
         d.targetX = tPos.x;
         d.targetZ = tPos.z;
       }
