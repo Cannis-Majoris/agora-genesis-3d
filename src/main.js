@@ -4,7 +4,6 @@ import { createPlanet, SITES } from './sim/planet.js';
 import { createAtlas } from './ui/atlas.js';
 import './styles/studio.css';
 import './styles/research.css';
-import { openResearch } from './research/dialog.js';
 import { AgoraScene } from './render/scene.js';
 import { createSoundscape } from './render/audio.js';
 import { createTopRail } from './ui/topRail.js';
@@ -174,7 +173,9 @@ const petitionBanner = createPetitionBanner({
 const atlas = createAtlas({ sim, scene, viewport: viewportRoot, onOpen: speechFeed.stop });
 const topRail = createTopRail({
   atlasTab: atlas.tab,
-  onOpenResearch: () => openResearch({ host: modalRoot, sim, scene, speechFeed }),
+  onOpenResearch: () => import('./research/dialog.js').then(({ openResearch }) =>
+    openResearch({ host: modalRoot, sim, scene, speechFeed })
+  ),
   sim,
   getTheme: () => currentTheme,
   getAudioEnabled: () => soundscape.isEnabled(),
