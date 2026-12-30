@@ -1792,13 +1792,15 @@ export class AgoraScene {
   startLoop() {
     const frame = (nowMs) => {
       this.rafId = requestAnimationFrame(frame);
-      if (this.hidden || this.studying) { this.lastFrameMs = nowMs; return; }
+      if (this.hidden || this.studying || this.sim.replaying) { this.lastFrameMs = nowMs; return; }
 
       const dt = Math.min(0.1, Math.max(0, (nowMs - this.lastFrameMs) / 1000));
       this.lastFrameMs = nowMs;
 
       if (!this.sim.paused) {
-        this.simAccumulator += dt * this.sim.speed;
+        if (this.sim.limitTick) {
+          this.simAccumulator = Math.max(0, this.sim.limitTick() - this.sim.tick) * 0.25;
+        } else this.simAccumulator += dt * this.sim.speed;
         let steps = 0;
         while (this.simAccumulator >= 0.25 && steps < 12) {
           if (!this.atlasFrame && this.sim.speed <= 5 && !this.reducedMotion) {
